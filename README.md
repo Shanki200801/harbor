@@ -6,6 +6,8 @@ SSH-reachable machine on your tailnet.
 
 No Electron. One binary + one HTML page.
 
+![Harbor UI](docs/ui.png)
+
 ## Features
 
 - **Parallel downloads** - files are split into 8 MiB blocks fetched over up to
