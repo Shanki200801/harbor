@@ -193,7 +193,20 @@ async fn local_then_push(
 ) -> Result<Option<(Option<String>, Option<PathBuf>)>> {
     match run_inner(app, task).await? {
         Some(path) => {
-            let note = match crate::push::push(app, &path, &dest.name).await {
+            task.transfer_done.store(0, Ordering::SeqCst);
+            task.transfer_total.store(
+                std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0),
+                Ordering::SeqCst,
+            );
+            *task.status.lock().unwrap() = Status::Transferring;
+            let note = match crate::push::push_progress(
+                app,
+                &path,
+                &dest.name,
+                Some(task.transfer_done.clone()),
+            )
+            .await
+            {
                 Ok(n) => n,
                 Err(e) => format!("Push failed: {e:#}"),
             };
@@ -233,6 +246,8 @@ async fn direct_download(
     let dir = dest.path.trim_end_matches('/');
     let file = format!("{dir}/{name}");
     let script = format!("/tmp/harbor-direct-{}.sh", task.id);
+    task.transfer_done.store(0, Ordering::SeqCst);
+    task.transfer_total.store(0, Ordering::SeqCst);
     crate::push::write_remote(dest, &script, DIRECT_SH).await?;
     let remote_cmd = format!(
         "bash {} {} {}",
@@ -393,6 +408,8 @@ async fn stream_download(
     if total == 0 {
         bail!("unknown total size (needed for streaming)");
     }
+    task.transfer_done.store(0, Ordering::SeqCst);
+    task.transfer_total.store(total, Ordering::SeqCst);
     let script = format!("/tmp/harbor-stream-recv-{}.py", task.id);
     crate::push::write_remote(dest, &script, STREAM_RECV_PY).await?;
     let remote_cmd = format!(
@@ -411,6 +428,7 @@ async fn stream_download(
     let mut stdin = child.stdin.take().unwrap();
 
     let (tx, mut rx) = tokio::sync::mpsc::channel::<StreamMsg>(4);
+    let tx_counter = task.transfer_done.clone();
     let writer = tokio::spawn(async move {
         let mut result: Result<()> = Ok(());
         while let Some(msg) = rx.recv().await {
@@ -425,10 +443,16 @@ async fn stream_download(
                         data.len()
                     );
                     match stdin.write_all(header.as_bytes()).await {
-                        Ok(()) => stdin
-                            .write_all(&data)
-                            .await
-                            .map_err(anyhow::Error::from),
+                        Ok(()) => match stdin.write_all(&data).await {
+                            Ok(()) => {
+                                tx_counter.fetch_add(
+                                    data.len() as u64,
+                                    Ordering::Relaxed,
+                                );
+                                Ok(())
+                            }
+                            Err(e) => Err(e.into()),
+                        },
                         Err(e) => Err(e.into()),
                     }
                 }

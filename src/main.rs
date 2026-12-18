@@ -5,7 +5,7 @@ mod torrent;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -71,8 +71,13 @@ async fn api_state(State(app): State<Arc<App>>) -> Json<Value> {
     }
     for (id, dest) in to_push {
         let app2 = app.clone();
+        let counter = Arc::new(AtomicU64::new(0));
+        app.torrent_transfer
+            .lock()
+            .unwrap()
+            .insert(id, counter.clone());
         tokio::spawn(async move {
-            let note = push_torrent_files(&app2, id, &dest).await;
+            let note = push_torrent_files(&app2, id, &dest, counter).await;
             {
                 let mut map = app2.torrent_dests.lock().unwrap();
                 if let Some(e) = map.get_mut(&id) {
@@ -80,6 +85,7 @@ async fn api_state(State(app): State<Arc<App>>) -> Json<Value> {
                 }
             }
             app2.save_torrent_dests();
+            app2.torrent_transfer.lock().unwrap().remove(&id);
         });
     }
     // Surface each torrent's destination / push outcome to the UI.
@@ -95,6 +101,43 @@ async fn api_state(State(app): State<Arc<App>>) -> Json<Value> {
                         }
                     }
                 }
+            }
+        }
+    }
+    // Live transfer progress for torrents being pushed to their destination.
+    {
+        let counters = app.torrent_transfer.lock().unwrap();
+        for t in torrents.iter_mut() {
+            let Some(id) = t.get("id").and_then(|v| v.as_u64()) else {
+                continue;
+            };
+            let total: u64 = t
+                .get("files")
+                .and_then(|v| v.as_array())
+                .map(|files| {
+                    files
+                        .iter()
+                        .filter(|f| {
+                            f.pointer("/attributes/padding")
+                                .and_then(|v| v.as_bool())
+                                != Some(true)
+                        })
+                        .filter_map(|f| f.get("length").and_then(|v| v.as_u64()))
+                        .sum()
+                })
+                .unwrap_or(0);
+            let mut done = counters
+                .get(&id)
+                .map(|c| c.load(Ordering::Relaxed))
+                .unwrap_or(0);
+            if let Some(note) = t.get("push_note").and_then(|v| v.as_str()) {
+                if !note.starts_with("Push failed") {
+                    done = total;
+                }
+            }
+            if let Some(obj) = t.as_object_mut() {
+                obj.insert("transfer_total".into(), json!(total));
+                obj.insert("transfer_done".into(), json!(done));
             }
         }
     }
@@ -271,14 +314,24 @@ async fn note_torrent_dest(app: &Arc<App>, result: &Value, before: &HashSet<u64>
 }
 
 /// Push every file of a finished torrent to its destination; returns the note to show.
-async fn push_torrent_files(app: &Arc<App>, id: u64, dest: &str) -> String {
-    match push_torrent_files_inner(app, id, dest).await {
+async fn push_torrent_files(
+    app: &Arc<App>,
+    id: u64,
+    dest: &str,
+    counter: Arc<AtomicU64>,
+) -> String {
+    match push_torrent_files_inner(app, id, dest, counter).await {
         Ok(note) => note,
         Err(e) => format!("Push failed: {e:#}"),
     }
 }
 
-async fn push_torrent_files_inner(app: &Arc<App>, id: u64, dest: &str) -> Result<String> {
+async fn push_torrent_files_inner(
+    app: &Arc<App>,
+    id: u64,
+    dest: &str,
+    counter: Arc<AtomicU64>,
+) -> Result<String> {
     let torrents = torrent::list().await;
     let t = torrents
         .iter()
@@ -317,7 +370,9 @@ async fn push_torrent_files_inner(app: &Arc<App>, id: u64, dest: &str) -> Result
     let mut notes = Vec::new();
     if files.is_empty() {
         let path = PathBuf::from(&folder).join(&name);
-        notes.push(push::push_to(app, &path, dest, &remote_dir).await?);
+        notes.push(
+            push::push_to(app, &path, dest, &remote_dir, Some(counter.clone())).await?,
+        );
     } else {
         for f in &files {
             if f.pointer("/attributes/padding").and_then(|v| v.as_bool()) == Some(true) {
@@ -339,7 +394,9 @@ async fn push_torrent_files_inner(app: &Arc<App>, id: u64, dest: &str) -> Result
                 continue;
             }
             let path = PathBuf::from(&folder).join(&rel);
-            notes.push(push::push_to(app, &path, dest, &remote_dir).await?);
+            notes.push(
+                push::push_to(app, &path, dest, &remote_dir, Some(counter.clone())).await?,
+            );
         }
     }
     if notes.is_empty() {

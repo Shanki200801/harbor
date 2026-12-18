@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::Result;
@@ -28,6 +28,8 @@ pub enum Status {
     Queued,
     Downloading,
     Paused,
+    /// Local download finished; the file is being transferred to its destination.
+    Transferring,
     Done,
     Error,
 }
@@ -107,6 +109,9 @@ pub struct Task {
     pub part: Mutex<Option<PathBuf>>,
     /// Final file path once the download completes (for reveal/delete).
     pub path: Mutex<Option<PathBuf>>,
+    /// Transfer progress (bytes sent to the destination / total to send).
+    pub transfer_done: Arc<AtomicU64>,
+    pub transfer_total: AtomicU64,
     pub added: u64,
 }
 
@@ -130,6 +135,8 @@ impl Task {
             running: AtomicBool::new(false),
             part: Mutex::new(None),
             path: Mutex::new(None),
+            transfer_done: Arc::new(AtomicU64::new(0)),
+            transfer_total: AtomicU64::new(0),
             added: now_secs(),
         }
     }
@@ -154,6 +161,8 @@ impl Task {
                 .unwrap()
                 .as_ref()
                 .map(|p| p.to_string_lossy().to_string()),
+            transfer_done: self.transfer_done.load(Ordering::Relaxed),
+            transfer_total: self.transfer_total.load(Ordering::Relaxed),
         }
     }
 }
@@ -182,6 +191,8 @@ pub struct TaskView {
     pub speed: u64,
     pub added: u64,
     pub path: Option<String>,
+    pub transfer_done: u64,
+    pub transfer_total: u64,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -207,6 +218,8 @@ pub struct App {
     pub active: AtomicUsize,
     pub config_dir: PathBuf,
     pub torrent_dests: Mutex<HashMap<u64, TorrentDest>>,
+    /// Live per-torrent transfer counters (runtime only, not persisted).
+    pub torrent_transfer: Mutex<HashMap<u64, Arc<AtomicU64>>>,
 }
 
 impl App {
@@ -238,6 +251,7 @@ impl App {
             active: AtomicUsize::new(0),
             config_dir,
             torrent_dests: Mutex::new(torrent_dests),
+            torrent_transfer: Mutex::new(HashMap::new()),
         };
 
         let mut max_id = 0u64;
