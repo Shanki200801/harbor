@@ -234,11 +234,43 @@ fn sanitize(name: &str) -> String {
             c => c,
         })
         .collect();
-    cleaned.trim().trim_matches('.').to_string()
+    truncate_filename(cleaned.trim().trim_matches('.'))
+}
+
+/// Cap a filename component well under the 255-byte limit (macOS/Linux) so
+/// long opaque URL tokens still make valid files. Keeps a short trailing
+/// extension when there is one. Headroom is left for the `.part`/`.json`
+/// resume suffixes and the " (n)" collision suffix.
+fn truncate_filename(name: &str) -> String {
+    const MAX: usize = 200;
+    if name.len() <= MAX {
+        return name.to_string();
+    }
+    let (stem, ext) = split_ext(name);
+    let cut_at = |s: &str, limit: usize| {
+        s.char_indices()
+            .take_while(|(i, _)| *i < limit)
+            .map(|(i, c)| i + c.len_utf8())
+            .last()
+            .unwrap_or(0)
+    };
+    if !ext.is_empty() && ext.len() <= 16 && !stem.is_empty() {
+        let cut = cut_at(stem, MAX - ext.len());
+        format!("{}{}", &stem[..cut], ext)
+    } else {
+        name[..cut_at(name, MAX)].to_string()
+    }
 }
 
 fn unique_path(dir: &Path, name: &str) -> PathBuf {
-    let name = if name.is_empty() { "download" } else { name };
+    // Tasks persisted before sanitizing capped lengths can still carry an
+    // over-long name; truncate here too so retries make valid paths.
+    let truncated = truncate_filename(name);
+    let name: &str = if truncated.is_empty() {
+        "download"
+    } else {
+        &truncated
+    };
     // Note: an existing ".part" file is intentionally NOT a collision - it is
     // resume data for this very download and must be reused.
     let p = dir.join(name);
