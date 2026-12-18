@@ -171,6 +171,29 @@ pub async fn copy(
     if !st.success() {
         bail!("copy to {host}:{dir} failed");
     }
+    // Verify the remote file size before declaring the copy successful.
+    let local_len = std::fs::metadata(file).map(|m| m.len()).unwrap_or(0);
+    if local_len > 0 {
+        let dest = Destination {
+            name: String::new(),
+            host: host.to_string(),
+            path: dir.to_string(),
+            proxy: proxy.to_string(),
+            mode: String::new(),
+        };
+        let remote = format!("{dir}/{name}");
+        let remote_size: u64 = run(
+            &dest,
+            &format!("wc -c < '{}'", remote.replace('\'', "'\\''")),
+        )
+        .await?
+        .trim()
+        .parse()
+        .unwrap_or(0);
+        if remote_size != local_len {
+            bail!("copy size mismatch: got {remote_size} of {local_len} bytes on {host}");
+        }
+    }
     Ok(())
 }
 

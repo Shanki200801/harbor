@@ -230,7 +230,7 @@ cd "$(dirname "$file")" || exit 99
 if command -v aria2c >/dev/null 2>&1; then
   exec aria2c -x16 -s16 -k1M -c --console-log-level=notice --summary-interval=5 -o "$(basename "$file")" "$url"
 else
-  exec curl -L -C - --retry 3 -o "$(basename "$file")" "$url"
+  exec curl --fail -L -C - --retry 3 -o "$(basename "$file")" "$url"
 fi
 "#;
 
@@ -248,6 +248,14 @@ async fn direct_download(
     let script = format!("/tmp/harbor-direct-{}.sh", task.id);
     task.transfer_done.store(0, Ordering::SeqCst);
     task.transfer_total.store(0, Ordering::SeqCst);
+    // Fresh attempt: never resume onto a stale error body from a previous try.
+    if task.downloaded.load(Ordering::SeqCst) == 0 {
+        let _ = crate::push::run(
+            dest,
+            &format!("rm -f {} {}.aria2", shquote(&file), shquote(&file)),
+        )
+        .await;
+    }
     crate::push::write_remote(dest, &script, DIRECT_SH).await?;
     let remote_cmd = format!(
         "bash {} {} {}",
@@ -327,7 +335,22 @@ async fn direct_download(
     };
     let _ = app;
     if status.success() {
+        // Never trust exit code alone (e.g. an HTTP error body saved as the
+        // file): the remote file must match the expected size exactly.
         if total > 0 {
+            let remote_size: u64 = crate::push::run(
+                dest,
+                &format!("wc -c < {}", shquote(&file)),
+            )
+            .await?
+            .trim()
+            .parse()
+            .unwrap_or(0);
+            if remote_size != total {
+                bail!(
+                    "direct download size mismatch: got {remote_size} of {total} bytes"
+                );
+            }
             task.downloaded.store(total, Ordering::SeqCst);
         }
         Ok(Some(format!(
