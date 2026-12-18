@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -31,6 +32,10 @@ pub enum Status {
     Error,
 }
 
+fn default_dest_mode() -> String {
+    "auto".to_string()
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Destination {
     pub name: String,
@@ -38,6 +43,10 @@ pub struct Destination {
     pub path: String,
     #[serde(default)]
     pub proxy: String,
+    /// Transfer strategy: "auto" (direct, then stream in parts, then push
+    /// after download), "direct", "stream", or "push".
+    #[serde(default = "default_dest_mode")]
+    pub mode: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -50,6 +59,10 @@ pub struct Settings {
     pub destinations: Vec<Destination>,
     pub default_dest: String,
     pub keep_local: bool,
+    #[serde(default)]
+    pub torrent_down_bps: Option<u64>,
+    #[serde(default)]
+    pub torrent_up_bps: Option<u64>,
 }
 
 impl Default for Settings {
@@ -65,9 +78,12 @@ impl Default for Settings {
                 host: "jidu".into(),
                 path: "/mnt/usb/downloads".into(),
                 proxy: "nc -x 127.0.0.1:1055 %h %p".into(),
+                mode: "auto".into(),
             }],
             default_dest: String::new(),
             keep_local: true,
+            torrent_down_bps: None,
+            torrent_up_bps: None,
         }
     }
 }
@@ -89,6 +105,8 @@ pub struct Task {
     pub cancelled: AtomicBool,
     pub running: AtomicBool,
     pub part: Mutex<Option<PathBuf>>,
+    /// Final file path once the download completes (for reveal/delete).
+    pub path: Mutex<Option<PathBuf>>,
     pub added: u64,
 }
 
@@ -111,6 +129,7 @@ impl Task {
             cancelled: AtomicBool::new(false),
             running: AtomicBool::new(false),
             part: Mutex::new(None),
+            path: Mutex::new(None),
             added: now_secs(),
         }
     }
@@ -129,8 +148,23 @@ impl Task {
             speed: self.speed.load(Ordering::Relaxed),
             added: self.added,
             dest: self.dest.clone(),
+            path: self
+                .path
+                .lock()
+                .unwrap()
+                .as_ref()
+                .map(|p| p.to_string_lossy().to_string()),
         }
     }
+}
+
+/// Where a torrent should be pushed once rqbit reports it finished.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct TorrentDest {
+    pub dest: String,
+    pub attempted: bool,
+    #[serde(default)]
+    pub note: Option<String>,
 }
 
 #[derive(Serialize, Clone)]
@@ -147,6 +181,7 @@ pub struct TaskView {
     pub note: Option<String>,
     pub speed: u64,
     pub added: u64,
+    pub path: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -157,6 +192,8 @@ pub struct PersistedTask {
     pub dir: String,
     #[serde(default)]
     pub dest: Option<String>,
+    #[serde(default)]
+    pub path: Option<String>,
     pub total: u64,
     pub status: Status,
     pub added: u64,
@@ -169,6 +206,7 @@ pub struct App {
     pub next_id: AtomicU64,
     pub active: AtomicUsize,
     pub config_dir: PathBuf,
+    pub torrent_dests: Mutex<HashMap<u64, TorrentDest>>,
 }
 
 impl App {
@@ -187,6 +225,11 @@ impl App {
             .connect_timeout(std::time::Duration::from_secs(20))
             .build()?;
 
+        let torrent_dests: HashMap<u64, TorrentDest> = std::fs::read(config_dir.join("torrent_dests.json"))
+            .ok()
+            .and_then(|d| serde_json::from_slice(&d).ok())
+            .unwrap_or_default();
+
         let app = App {
             tasks: Mutex::new(Vec::new()),
             settings: Mutex::new(settings),
@@ -194,6 +237,7 @@ impl App {
             next_id: AtomicU64::new(1),
             active: AtomicUsize::new(0),
             config_dir,
+            torrent_dests: Mutex::new(torrent_dests),
         };
 
         let mut max_id = 0u64;
@@ -205,6 +249,9 @@ impl App {
                     let mut task =
                         Task::new(p.id, p.url, PathBuf::from(p.dir), p.name, p.dest);
                     task.total.store(p.total, Ordering::Relaxed);
+                    if let Some(path) = &p.path {
+                        *task.path.lock().unwrap() = Some(PathBuf::from(path));
+                    }
                     task.added = p.added;
                     // Auto-resume: anything unfinished goes back in the queue.
                     let status = match p.status {
@@ -241,6 +288,28 @@ impl App {
         id
     }
 
+    pub fn set_torrent_dest(&self, id: u64, dest: String) {
+        {
+            let mut map = self.torrent_dests.lock().unwrap();
+            map.insert(
+                id,
+                TorrentDest {
+                    dest,
+                    attempted: false,
+                    note: None,
+                },
+            );
+        }
+        self.save_torrent_dests();
+    }
+
+    pub fn save_torrent_dests(&self) {
+        let map = self.torrent_dests.lock().unwrap().clone();
+        if let Ok(data) = serde_json::to_vec(&map) {
+            let _ = std::fs::write(self.config_dir.join("torrent_dests.json"), data);
+        }
+    }
+
     pub fn save_settings(&self) {
         let s = self.settings.lock().unwrap().clone();
         if let Ok(data) = serde_json::to_vec_pretty(&s) {
@@ -258,6 +327,12 @@ impl App {
                 name: t.name.lock().unwrap().clone(),
                 dir: t.dir.to_string_lossy().to_string(),
                 dest: t.dest.clone(),
+                path: t
+                    .path
+                    .lock()
+                    .unwrap()
+                    .as_ref()
+                    .map(|p| p.to_string_lossy().to_string()),
                 total: t.total.load(Ordering::Relaxed),
                 status: *t.status.lock().unwrap(),
                 added: t.added,

@@ -3,10 +3,25 @@ use std::sync::Arc;
 
 use anyhow::{bail, Context, Result};
 
-use crate::state::App;
+use crate::state::{App, Destination};
 
 /// Push a finished download to a configured destination (NAS, laptop, server…).
 pub async fn push(app: &Arc<App>, file: &Path, dest_name: &str) -> Result<String> {
+    push_inner(app, file, dest_name, None).await
+}
+
+/// Push a finished download to a destination, into a specific remote directory
+/// (used for multi-file torrents, which land in `<remote_dir>/`).
+pub async fn push_to(app: &Arc<App>, file: &Path, dest_name: &str, remote_dir: &str) -> Result<String> {
+    push_inner(app, file, dest_name, Some(remote_dir)).await
+}
+
+async fn push_inner(
+    app: &Arc<App>,
+    file: &Path,
+    dest_name: &str,
+    remote_dir: Option<&str>,
+) -> Result<String> {
     let (dest, keep) = {
         let s = app.settings.lock().unwrap();
         (
@@ -20,12 +35,63 @@ pub async fn push(app: &Arc<App>, file: &Path, dest_name: &str) -> Result<String
     let Some(dest) = dest else {
         bail!("destination '{dest_name}' not found");
     };
-    copy(file, &dest.host, &dest.path, &dest.proxy).await?;
+    let dir = remote_dir.unwrap_or(&dest.path);
+    copy(file, &dest.host, dir, &dest.proxy).await?;
     if !keep {
         let _ = std::fs::remove_file(file);
     }
     let name = file.file_name().unwrap_or_default().to_string_lossy();
-    Ok(format!("Pushed to {}:{}/{}", dest.host, dest.path, name))
+    Ok(format!("Pushed to {}:{}/{}", dest.host, dir, name))
+}
+
+/// Base ssh command for a destination (host as the final argument).
+pub fn ssh(dest: &Destination) -> tokio::process::Command {
+    let mut ssh = tokio::process::Command::new("ssh");
+    ssh.args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=10"]);
+    if !dest.proxy.is_empty() {
+        ssh.args(["-o", &format!("ProxyCommand={}", dest.proxy)]);
+    }
+    ssh.arg(&dest.host);
+    ssh
+}
+
+/// Run a command on the destination host; returns stdout on success.
+pub async fn run(dest: &Destination, remote_cmd: &str) -> Result<String> {
+    let out = ssh(dest)
+        .arg(remote_cmd)
+        .output()
+        .await
+        .context("spawn ssh")?;
+    if !out.status.success() {
+        bail!(
+            "ssh to {} failed: {}",
+            dest.host,
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+/// Write a text file on the destination host (used for helper scripts).
+pub async fn write_remote(dest: &Destination, remote_path: &str, contents: &str) -> Result<()> {
+    use tokio::io::AsyncWriteExt;
+    let mut child = ssh(dest)
+        .arg(format!("cat > '{}'", remote_path.replace('\'', "'\\''")))
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .context("spawn ssh")?;
+    {
+        let mut stdin = child.stdin.take().unwrap();
+        stdin.write_all(contents.as_bytes()).await?;
+        stdin.shutdown().await.ok();
+    }
+    let st = child.wait().await?;
+    if !st.success() {
+        bail!("writing {} on {} failed", remote_path, dest.host);
+    }
+    Ok(())
 }
 
 /// Copy a file to host:dir over SSH, creating the directory if needed.

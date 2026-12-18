@@ -3,6 +3,8 @@ mod push;
 mod state;
 mod torrent;
 
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
@@ -27,6 +29,7 @@ fn router(app: Arc<App>) -> Router {
         .route("/api/torrent", post(api_torrent))
         .route("/api/torrent/:id/:action", post(api_torrent_action))
         .route("/api/dest/test", post(api_dest_test))
+        .route("/api/reveal", post(api_reveal))
         .with_state(app)
 }
 
@@ -43,7 +46,58 @@ async fn api_state(State(app): State<Arc<App>>) -> Json<Value> {
         .iter()
         .filter(|t| t.status == Status::Downloading)
         .count();
-    let torrents = torrent::list().await;
+    let mut torrents = torrent::list().await;
+    // Push finished torrents that were added with a destination (once).
+    let mut to_push: Vec<(u64, String)> = Vec::new();
+    {
+        let mut map = app.torrent_dests.lock().unwrap();
+        for t in &torrents {
+            let (Some(id), Some(true)) = (
+                t.get("id").and_then(|v| v.as_u64()),
+                t.get("finished").and_then(|v| v.as_bool()),
+            ) else {
+                continue;
+            };
+            if let Some(e) = map.get_mut(&id) {
+                if !e.attempted {
+                    e.attempted = true;
+                    to_push.push((id, e.dest.clone()));
+                }
+            }
+        }
+    }
+    if !to_push.is_empty() {
+        app.save_torrent_dests();
+    }
+    for (id, dest) in to_push {
+        let app2 = app.clone();
+        tokio::spawn(async move {
+            let note = push_torrent_files(&app2, id, &dest).await;
+            {
+                let mut map = app2.torrent_dests.lock().unwrap();
+                if let Some(e) = map.get_mut(&id) {
+                    e.note = Some(note);
+                }
+            }
+            app2.save_torrent_dests();
+        });
+    }
+    // Surface each torrent's destination / push outcome to the UI.
+    {
+        let map = app.torrent_dests.lock().unwrap();
+        for t in torrents.iter_mut() {
+            if let Some(id) = t.get("id").and_then(|v| v.as_u64()) {
+                if let Some(e) = map.get(&id) {
+                    if let Some(obj) = t.as_object_mut() {
+                        obj.insert("dest".into(), json!(e.dest));
+                        if let Some(n) = &e.note {
+                            obj.insert("push_note".into(), json!(n));
+                        }
+                    }
+                }
+            }
+        }
+    }
     Json(json!({
         "tasks": tasks,
         "settings": settings,
@@ -69,8 +123,16 @@ async fn api_add(State(app): State<Arc<App>>, Json(req): Json<AddReq>) -> Json<V
             continue;
         }
         if url.starts_with("magnet:") {
+            let before = if req.dest.is_some() {
+                torrent_ids().await
+            } else {
+                HashSet::new()
+            };
             match torrent::add_magnet(&app, &url).await {
-                Ok(_) => added.push("torrent".to_string()),
+                Ok(v) => {
+                    note_torrent_dest(&app, &v, &before, &req.dest).await;
+                    added.push("torrent".to_string())
+                }
                 Err(e) => errors.push(format!("{e:#}")),
             }
         } else {
@@ -93,6 +155,7 @@ async fn api_settings(
         std::fs::create_dir_all(&s.download_dir).ok();
     }
     app.save_settings();
+    torrent::apply_limits(&app).await;
     download::schedule(&app);
     Json(json!({ "ok": true, "settings": app.settings.lock().unwrap().clone() }))
 }
@@ -142,6 +205,17 @@ async fn api_task(
                 download::cleanup(&app, &task);
             }
         }
+        // Delete the finished local file together with the task entry.
+        // (A pushed copy on a destination is not touched.)
+        "delete" => {
+            if !task.running.load(Ordering::SeqCst) {
+                let path = task.path.lock().unwrap().clone();
+                if let Some(p) = path {
+                    let _ = std::fs::remove_file(&p);
+                }
+                download::cleanup(&app, &task);
+            }
+        }
         _ => {}
     }
     download::schedule(&app);
@@ -153,6 +227,7 @@ async fn api_task(
 struct TorrentReq {
     magnet: Option<String>,
     torrent_b64: Option<String>,
+    dest: Option<String>,
 }
 
 fn b64_decode(s: &str) -> Option<Vec<u8>> {
@@ -175,7 +250,110 @@ fn b64_decode(s: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
+async fn torrent_ids() -> HashSet<u64> {
+    torrent::list()
+        .await
+        .iter()
+        .filter_map(|t| t.get("id").and_then(|v| v.as_u64()))
+        .collect()
+}
+
+/// Remember which destination a newly added torrent should push to on completion.
+async fn note_torrent_dest(app: &Arc<App>, result: &Value, before: &HashSet<u64>, dest: &Option<String>) {
+    let Some(dest) = dest else { return };
+    let mut id = result.get("id").and_then(|v| v.as_u64());
+    if id.is_none() {
+        id = torrent_ids().await.into_iter().find(|i| !before.contains(i));
+    }
+    if let Some(id) = id {
+        app.set_torrent_dest(id, dest.clone());
+    }
+}
+
+/// Push every file of a finished torrent to its destination; returns the note to show.
+async fn push_torrent_files(app: &Arc<App>, id: u64, dest: &str) -> String {
+    match push_torrent_files_inner(app, id, dest).await {
+        Ok(note) => note,
+        Err(e) => format!("Push failed: {e:#}"),
+    }
+}
+
+async fn push_torrent_files_inner(app: &Arc<App>, id: u64, dest: &str) -> Result<String> {
+    let torrents = torrent::list().await;
+    let t = torrents
+        .iter()
+        .find(|t| t.get("id").and_then(|v| v.as_u64()) == Some(id))
+        .ok_or_else(|| anyhow::anyhow!("torrent {id} not found"))?;
+    let folder = t
+        .get("output_folder")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let name = t
+        .get("name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("torrent")
+        .to_string();
+    let dest_cfg = app
+        .settings
+        .lock()
+        .unwrap()
+        .destinations
+        .iter()
+        .find(|d| d.name == dest)
+        .cloned()
+        .ok_or_else(|| anyhow::anyhow!("destination '{dest}' not found"))?;
+    let files: Vec<Value> = t
+        .get("files")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+    let multi = files.iter().filter(|f| f.pointer("/attributes/padding").and_then(|v| v.as_bool()) != Some(true)).count() > 1;
+    let remote_dir = if multi {
+        format!("{}/{}", dest_cfg.path.trim_end_matches('/'), name)
+    } else {
+        dest_cfg.path.clone()
+    };
+    let mut notes = Vec::new();
+    if files.is_empty() {
+        let path = PathBuf::from(&folder).join(&name);
+        notes.push(push::push_to(app, &path, dest, &remote_dir).await?);
+    } else {
+        for f in &files {
+            if f.pointer("/attributes/padding").and_then(|v| v.as_bool()) == Some(true) {
+                continue;
+            }
+            let rel = f
+                .get("components")
+                .and_then(|v| v.as_array())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|c| c.as_str())
+                        .collect::<Vec<_>>()
+                        .join("/")
+                })
+                .filter(|s| !s.is_empty())
+                .or_else(|| f.get("name").and_then(|v| v.as_str()).map(|s| s.to_string()))
+                .unwrap_or_default();
+            if rel.is_empty() {
+                continue;
+            }
+            let path = PathBuf::from(&folder).join(&rel);
+            notes.push(push::push_to(app, &path, dest, &remote_dir).await?);
+        }
+    }
+    if notes.is_empty() {
+        anyhow::bail!("torrent {id} has no files to push");
+    }
+    Ok(notes.join(" · "))
+}
+
 async fn api_torrent(State(app): State<Arc<App>>, Json(req): Json<TorrentReq>) -> Json<Value> {
+    let before = if req.dest.is_some() {
+        torrent_ids().await
+    } else {
+        HashSet::new()
+    };
     let result = if let Some(magnet) = req.magnet {
         torrent::add_magnet(&app, &magnet).await
     } else if let Some(b64) = req.torrent_b64 {
@@ -187,7 +365,10 @@ async fn api_torrent(State(app): State<Arc<App>>, Json(req): Json<TorrentReq>) -
         Err(anyhow::anyhow!("nothing to add"))
     };
     match result {
-        Ok(v) => Json(json!({ "ok": true, "result": v })),
+        Ok(v) => {
+            note_torrent_dest(&app, &v, &before, &req.dest).await;
+            Json(json!({ "ok": true, "result": v }))
+        }
         Err(e) => Json(json!({ "ok": false, "error": format!("{e:#}") })),
     }
 }
@@ -195,14 +376,116 @@ async fn api_torrent(State(app): State<Arc<App>>, Json(req): Json<TorrentReq>) -
 async fn api_torrent_action(
     State(app): State<Arc<App>>,
     AxPath((id, action)): AxPath<(String, String)>,
+    Json(body): Json<Value>,
 ) -> Json<Value> {
+    if action == "update_only_files" {
+        let only_files: Vec<u64> = body
+            .get("only_files")
+            .and_then(|v| v.as_array())
+            .map(|a| a.iter().filter_map(|x| x.as_u64()).collect())
+            .unwrap_or_default();
+        return match torrent::update_only_files(&app, &id, only_files).await {
+            Ok(v) => Json(json!({ "ok": true, "result": v })),
+            Err(e) => Json(json!({ "ok": false, "error": format!("{e:#}") })),
+        };
+    }
     let rq_action = match action.as_str() {
         "resume" => "start",
         other => other,
     };
     match torrent::action(&app, &id, rq_action).await {
-        Ok(v) => Json(json!({ "ok": true, "result": v })),
+        Ok(v) => {
+            if matches!(action.as_str(), "delete" | "forget") {
+                if let Ok(id_num) = id.parse::<u64>() {
+                    {
+                        let mut map = app.torrent_dests.lock().unwrap();
+                        map.remove(&id_num);
+                    }
+                    app.save_torrent_dests();
+                }
+            }
+            Json(json!({ "ok": true, "result": v }))
+        }
         Err(e) => Json(json!({ "ok": false, "error": format!("{e:#}") })),
+    }
+}
+
+#[derive(Deserialize)]
+struct RevealReq {
+    kind: String,
+    id: u64,
+}
+
+async fn api_reveal(State(app): State<Arc<App>>, Json(req): Json<RevealReq>) -> Json<Value> {
+    let target: Option<(PathBuf, Option<PathBuf>)> = match req.kind.as_str() {
+        "task" => {
+            let snapshot: Vec<Arc<state::Task>> = app.tasks.lock().unwrap().clone();
+            snapshot.iter().find(|t| t.id == req.id).map(|t| {
+                let file = t
+                    .path
+                    .lock()
+                    .unwrap()
+                    .clone()
+                    .filter(|p| p.exists())
+                    .or_else(|| {
+                        let c = t.dir.join(t.name.lock().unwrap().clone());
+                        if c.exists() {
+                            Some(c)
+                        } else {
+                            None
+                        }
+                    });
+                (t.dir.clone(), file)
+            })
+        }
+        "torrent" => {
+            let torrents = torrent::list().await;
+            torrents
+                .iter()
+                .find(|t| t.get("id").and_then(|v| v.as_u64()) == Some(req.id))
+                .map(|t| {
+                    let folder = PathBuf::from(
+                        t.get("output_folder").and_then(|v| v.as_str()).unwrap_or(""),
+                    );
+                    let name = t.get("name").and_then(|v| v.as_str()).unwrap_or("");
+                    let cand = folder.join(name);
+                    let file = if cand.exists() { Some(cand) } else { None };
+                    (folder, file)
+                })
+        }
+        _ => None,
+    };
+    let Some((folder, file)) = target else {
+        return Json(json!({ "ok": false, "error": "not found" }));
+    };
+    reveal(&folder, file.as_deref());
+    Json(json!({ "ok": true }))
+}
+
+fn reveal(folder: &Path, file: Option<&Path>) {
+    #[cfg(target_os = "macos")]
+    {
+        let mut cmd = std::process::Command::new("open");
+        if let Some(f) = file {
+            cmd.arg("-R").arg(f);
+        } else {
+            cmd.arg(folder);
+        }
+        let _ = cmd.spawn();
+    }
+    #[cfg(windows)]
+    {
+        let mut cmd = std::process::Command::new("explorer");
+        if let Some(f) = file {
+            cmd.arg(format!("/select,{}", f.display()));
+        } else {
+            cmd.arg(folder);
+        }
+        let _ = cmd.spawn();
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let _ = std::process::Command::new("xdg-open").arg(folder).spawn();
     }
 }
 
