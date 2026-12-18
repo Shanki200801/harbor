@@ -159,6 +159,22 @@
   .toast.err{border-left-color:var(--err)}
   .toast.ok{border-left-color:var(--ok)}
   @keyframes in{from{transform:translateY(8px);opacity:0}to{transform:none;opacity:1}}
+
+  @media (max-width:620px){
+    #app{padding:18px 12px 60px}
+    header{gap:8px;margin-bottom:14px}
+    .gstats{gap:6px}
+    .pill{padding:5px 9px;font-size:11.5px}
+    .addbar{flex-wrap:wrap;padding:10px}
+    .addbar .ico{display:none}
+    .addbar input{flex-basis:100%;padding:8px 4px}
+    .select{flex:1;max-width:none}
+    .filebtn{flex:0 0 auto}
+    .btn{padding:9px 14px}
+    .meta{gap:9px}
+    .dlg-body{padding:14px}
+    .grid2{grid-template-columns:minmax(0,1fr)}
+  }
 </style>
 </head>
 <body>
