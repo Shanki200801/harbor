@@ -1,0 +1,526 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Harbor</title>
+<style>
+  :root{
+    --bg:#07090d; --panel:rgba(17,22,31,.72); --panel-solid:#11161f; --panel2:#161d28;
+    --text:#e9eef7; --muted:#8b95a9; --faint:#5b6578;
+    --line:rgba(255,255,255,.07); --line2:rgba(255,255,255,.12);
+    --accent:#3cc8f0; --accent2:#7b61ff; --ok:#3ddc97; --err:#ff5d73; --warn:#ffc857;
+    --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;background:var(--bg);color:var(--text);
+    font-family:-apple-system,"SF Pro Text",Inter,system-ui,"Segoe UI",sans-serif;font-size:14px;
+    -webkit-font-smoothing:antialiased}
+  body{min-height:100vh;background:
+    radial-gradient(1100px 520px at 12% -12%, rgba(60,200,240,.13), transparent 62%),
+    radial-gradient(900px 520px at 100% -4%, rgba(123,97,255,.12), transparent 58%),
+    radial-gradient(700px 380px at 55% 110%, rgba(60,200,240,.05), transparent 60%),
+    var(--bg);}
+  #app{max-width:940px;margin:0 auto;padding:26px 18px 80px}
+
+  /* ---------- header ---------- */
+  header{display:flex;align-items:center;gap:14px;margin-bottom:22px}
+  .logo{font-size:19px;font-weight:700;letter-spacing:.2px;display:flex;align-items:center;gap:10px}
+  .logo .mark{width:30px;height:30px;border-radius:9px;
+    background:linear-gradient(135deg,var(--accent),var(--accent2));
+    display:inline-flex;align-items:center;justify-content:center;color:#04121a;
+    box-shadow:0 4px 18px rgba(60,200,240,.35)}
+  .gstats{margin-left:auto;display:flex;gap:10px;align-items:center;color:var(--muted);font-size:13px}
+  .pill{display:inline-flex;align-items:center;gap:7px;background:var(--panel);
+    border:1px solid var(--line);padding:6px 12px;border-radius:999px;
+    font-variant-numeric:tabular-nums;font-family:var(--mono);font-size:12.5px}
+  .pill b{color:var(--text);font-weight:600}
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 8px var(--ok)}
+  .dot.idle{background:var(--faint);box-shadow:none}
+  .iconbtn{background:var(--panel);border:1px solid var(--line);color:var(--muted);border-radius:10px;
+    width:36px;height:36px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:.15s}
+  .iconbtn:hover{color:var(--text);border-color:var(--line2);background:var(--panel2)}
+
+  /* ---------- add bar ---------- */
+  .addbar{display:flex;gap:8px;background:var(--panel);border:1px solid var(--line);
+    border-radius:16px;padding:8px 8px 8px 14px;margin-bottom:26px;
+    box-shadow:0 12px 40px rgba(0,0,0,.35);backdrop-filter:blur(10px);align-items:center}
+  .addbar .ico{color:var(--faint);display:flex}
+  .addbar input{flex:1;background:transparent;border:0;outline:0;color:var(--text);padding:9px 6px;font-size:14px;min-width:0}
+  .addbar input::placeholder{color:var(--faint)}
+  .select{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:10px;
+    padding:9px 10px;font-size:12.5px;outline:0;max-width:170px;cursor:pointer}
+  .select:focus{border-color:var(--accent)}
+  .btn{background:linear-gradient(135deg,var(--accent),var(--accent2));border:0;color:#04121a;font-weight:650;
+    padding:10px 18px;border-radius:11px;cursor:pointer;font-size:13px;transition:.15s}
+  .btn:hover{filter:brightness(1.08);transform:translateY(-1px)}
+  .btn:active{transform:none}
+  .btn.ghost{background:var(--panel2);color:var(--text);border:1px solid var(--line);font-weight:500}
+  .btn.ghost:hover{border-color:var(--line2);filter:none}
+  .filebtn{display:inline-flex;align-items:center;gap:6px;background:var(--panel2);border:1px solid var(--line);
+    color:var(--muted);padding:9px 12px;border-radius:10px;cursor:pointer;font-size:12.5px;white-space:nowrap;transition:.15s}
+  .filebtn:hover{color:var(--text);border-color:var(--line2)}
+
+  /* ---------- sections ---------- */
+  h2{font-size:11px;text-transform:uppercase;letter-spacing:.14em;color:var(--faint);margin:26px 4px 12px;font-weight:600;
+    display:flex;align-items:center;gap:8px}
+  h2 .count{background:var(--panel2);border:1px solid var(--line);color:var(--muted);border-radius:999px;
+    padding:1px 8px;font-size:10.5px;letter-spacing:0}
+  .list{display:flex;flex-direction:column;gap:10px}
+
+  /* ---------- task cards ---------- */
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:14px 16px;
+    box-shadow:0 8px 28px rgba(0,0,0,.22);backdrop-filter:blur(8px);transition:border-color .2s}
+  .card:hover{border-color:var(--line2)}
+  .card.finished{opacity:.62}
+  .card.finished:hover{opacity:.85}
+  .row{display:flex;align-items:center;gap:10px;min-width:0}
+  .name{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;letter-spacing:.1px}
+  .chip{font-size:11px;padding:3px 9px;border-radius:999px;border:1px solid var(--line);color:var(--muted);
+    white-space:nowrap;display:inline-flex;align-items:center;gap:5px;font-family:var(--mono)}
+  .chip.downloading{color:#bff2ff;border-color:rgba(60,200,240,.35);background:rgba(60,200,240,.1)}
+  .chip.downloading::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--accent);
+    animation:pulse 1.4s ease infinite}
+  .chip.queued{color:var(--muted)}
+  .chip.paused{color:var(--warn);border-color:rgba(255,200,87,.3);background:rgba(255,200,87,.07)}
+  .chip.done{color:var(--ok);border-color:rgba(61,220,151,.3);background:rgba(61,220,151,.08)}
+  .chip.error{color:var(--err);border-color:rgba(255,93,115,.3);background:rgba(255,93,115,.08)}
+  .chip.dest{color:var(--muted);max-width:130px;overflow:hidden;text-overflow:ellipsis}
+  .spacer{flex:1}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
+
+  .bar{height:6px;background:rgba(255,255,255,.05);border-radius:999px;margin:12px 0 9px;overflow:hidden}
+  .fill{height:100%;border-radius:999px;background:linear-gradient(90deg,var(--accent),var(--accent2));
+    transition:width .5s cubic-bezier(.2,.7,.3,1);box-shadow:0 0 14px rgba(60,200,240,.45);position:relative}
+  .fill::after{content:"";position:absolute;inset:0;border-radius:999px;
+    background:linear-gradient(90deg,transparent 30%,rgba(255,255,255,.35),transparent 70%);
+    background-size:200% 100%;animation:shimmer 2s linear infinite}
+  .fill.paused{background:#525b6b;box-shadow:none}
+  .fill.paused::after{display:none}
+  .fill.done{background:linear-gradient(90deg,#23b878,var(--ok));box-shadow:none}
+  .fill.done::after{display:none}
+  .fill.error{background:var(--err);box-shadow:none}
+  .fill.error::after{display:none}
+  @keyframes shimmer{from{background-position:200% 0}to{background-position:-200% 0}}
+
+  .meta{display:flex;align-items:center;gap:14px;color:var(--muted);font-size:12px;
+    font-variant-numeric:tabular-nums;flex-wrap:wrap;font-family:var(--mono)}
+  .meta b{color:var(--text);font-weight:600}
+  .acts{margin-left:auto;display:flex;gap:4px}
+  .ibtn{background:transparent;border:1px solid transparent;color:var(--muted);border-radius:8px;
+    width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:.15s}
+  .ibtn:hover{color:var(--text);background:var(--panel2);border-color:var(--line)}
+  .ibtn.danger:hover{color:var(--err);border-color:rgba(255,93,115,.35);background:rgba(255,93,115,.08)}
+  .note{color:var(--muted);font-size:12px;margin-top:8px;display:flex;gap:6px;align-items:center;font-family:var(--mono)}
+  .note.err{color:var(--err)}
+  .note.ok{color:var(--ok)}
+
+  .empty{color:var(--faint);text-align:center;padding:38px 26px;border:1px dashed var(--line2);
+    border-radius:15px;display:flex;flex-direction:column;align-items:center;gap:10px}
+  .empty .big{font-size:28px;opacity:.5}
+
+  /* ---------- dialog ---------- */
+  dialog{background:var(--panel-solid);color:var(--text);border:1px solid var(--line2);border-radius:18px;
+    padding:0;width:min(540px,92vw);box-shadow:0 40px 100px rgba(0,0,0,.7)}
+  dialog::backdrop{background:rgba(2,4,7,.65);backdrop-filter:blur(4px)}
+  .dlg-head{display:flex;align-items:center;padding:18px 20px;border-bottom:1px solid var(--line)}
+  .dlg-head h3{margin:0;font-size:15px;display:flex;align-items:center;gap:8px}
+  .dlg-body{padding:18px 20px;display:flex;flex-direction:column;gap:14px;max-height:70vh;overflow:auto}
+  .dlg-foot{padding:15px 20px;border-top:1px solid var(--line);display:flex;justify-content:flex-end;gap:8px}
+  .field{display:flex;flex-direction:column;gap:6px}
+  .field label{font-size:11.5px;color:var(--faint);text-transform:uppercase;letter-spacing:.08em;font-weight:600}
+  .field input{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:10px;
+    padding:9px 11px;font-size:13px;outline:0;transition:.15s}
+  .field input:focus{border-color:var(--accent)}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  .check{display:flex;align-items:center;gap:9px;font-size:13px;color:var(--text)}
+  .check input{width:16px;height:16px;accent-color:var(--accent)}
+
+  .destrow{display:grid;grid-template-columns:1fr 1fr;gap:8px;background:var(--panel2);
+    border:1px solid var(--line);border-radius:12px;padding:10px;margin-bottom:8px}
+  .destrow input{background:var(--bg);border:1px solid var(--line);color:var(--text);border-radius:8px;
+    padding:7px 9px;font-size:12.5px;outline:0;min-width:0}
+  .destrow input:focus{border-color:var(--accent)}
+  .destrow .full{grid-column:1 / -1}
+  .destrow .rowbtns{display:flex;gap:6px;justify-content:flex-end;grid-column:1 / -1}
+  #destRows{margin-bottom:8px}
+
+  /* ---------- drop / toasts ---------- */
+  #drop{position:fixed;inset:0;background:rgba(4,7,11,.82);display:none;align-items:center;justify-content:center;
+    font-size:17px;color:var(--accent);z-index:50;backdrop-filter:blur(4px)}
+  #drop.on{display:flex}
+  #drop .dash{position:absolute;inset:18px;border:2px dashed rgba(60,200,240,.45);border-radius:22px;
+    display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px}
+  #toasts{position:fixed;right:16px;bottom:16px;display:flex;flex-direction:column;gap:8px;z-index:60}
+  .toast{background:var(--panel-solid);border:1px solid var(--line2);border-left:3px solid var(--accent);
+    padding:11px 14px;border-radius:11px;box-shadow:0 14px 40px rgba(0,0,0,.5);max-width:340px;font-size:13px;
+    animation:in .2s cubic-bezier(.2,.8,.3,1)}
+  .toast.err{border-left-color:var(--err)}
+  .toast.ok{border-left-color:var(--ok)}
+  @keyframes in{from{transform:translateY(8px);opacity:0}to{transform:none;opacity:1}}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="logo">
+      <span class="mark">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="5" r="2.2"/><path d="M12 7.2V21M5 12H19M5 12c0 5 3.1 9 7 9s7-4 7-9"/></svg>
+      </span>
+      Harbor
+    </div>
+    <div class="gstats">
+      <span class="pill"><span class="dot" id="gdot"></span><b id="gspeed">0 B/s</b></span>
+      <span class="pill"><b id="gactive">0</b> active</span>
+      <button class="iconbtn" id="settingsBtn" title="Settings">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 8.98 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 8.98a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9c.14.5.53.9 1.03 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51.97z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <div class="addbar">
+    <span class="ico">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>
+    </span>
+    <input id="urlInput" placeholder="Paste a URL or magnet link…" autocomplete="off"/>
+    <select id="destSelect" class="select" title="Where to put the finished file"></select>
+    <label class="filebtn" title="Add a .torrent file">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+      .torrent
+      <input id="torrentFile" type="file" accept=".torrent" hidden/>
+    </label>
+    <button class="btn" id="addBtn">Add</button>
+  </div>
+
+  <section>
+    <h2>Downloads <span class="count" id="taskCount">0</span></h2>
+    <div id="taskList" class="list"></div>
+  </section>
+
+  <section id="torrentSection" hidden>
+    <h2>Torrents <span class="count" id="torrentCount">0</span></h2>
+    <div id="torrentList" class="list"></div>
+  </section>
+</div>
+
+<div id="drop"><div class="dash">Drop .torrent files to add them</div></div>
+<div id="toasts"></div>
+
+<dialog id="settingsDialog">
+  <form method="dialog" id="settingsForm">
+    <div class="dlg-head"><h3>
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 8.98 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 8.98a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9c.14.5.53.9 1.03 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51.97z"/></svg>
+      Settings</h3></div>
+    <div class="dlg-body">
+      <div class="field"><label>Download directory</label>
+        <input name="download_dir" placeholder="/Users/you/Downloads/Harbor"/></div>
+      <div class="grid2">
+        <div class="field"><label>Connections per download</label>
+          <input name="connections" type="number" min="1" max="16"/></div>
+        <div class="field"><label>Max concurrent downloads</label>
+          <input name="max_concurrent" type="number" min="1" max="20"/></div>
+      </div>
+      <div class="field"><label>Port (restart required)</label>
+        <input name="port" type="number" min="1024" max="65535"/></div>
+      <div class="field"><label>Destinations</label>
+        <div id="destRows"></div>
+        <button type="button" class="btn ghost" id="addDest">＋ Add destination</button>
+      </div>
+      <div class="field"><label>Default destination</label>
+        <select name="default_dest" id="defaultDestSel" class="select"></select></div>
+      <div class="check"><input type="checkbox" name="keep_local"/> Keep a local copy after pushing</div>
+    </div>
+    <div class="dlg-foot">
+      <button class="btn ghost" value="cancel" formnovalidate>Cancel</button>
+      <button class="btn" id="saveSettings" value="save">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+const icons = {
+  pause: '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1.2"/><rect x="14" y="4" width="4" height="16" rx="1.2"/></svg>',
+  play: '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.1v13.8a1 1 0 0 0 1.5.9l11-6.9a1 1 0 0 0 0-1.8l-11-6.9A1 1 0 0 0 8 5.1z"/></svg>',
+  retry: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg>',
+  trash: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>',
+  check: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M20 6 9 17l-5-5"/></svg>',
+  warn: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>',
+};
+
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : {
+    method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify(body)
+  });
+  return r.json().catch(() => null);
+}
+
+function fmtBytes(n) {
+  if (!n && n !== 0) return "?";
+  const u = ["B","KB","MB","GB","TB"];
+  let i = 0; let x = n;
+  while (x >= 1024 && i < u.length - 1) { x /= 1024; i++; }
+  return `${x >= 100 || i === 0 ? Math.round(x) : x.toFixed(1)} ${u[i]}`;
+}
+function fmtEta(sec) {
+  if (!isFinite(sec) || sec <= 0) return "";
+  if (sec < 60) return `${Math.round(sec)}s left`;
+  if (sec < 3600) return `${Math.round(sec / 60)}m left`;
+  return `${(sec / 3600).toFixed(1)}h left`;
+}
+function toast(msg, kind = "") {
+  const el = document.createElement("div");
+  el.className = `toast ${kind}`;
+  el.textContent = msg;
+  $("#toasts").appendChild(el);
+  setTimeout(() => el.remove(), 4200);
+}
+
+let state = null;
+
+async function refresh() {
+  try {
+    const s = await api("/api/state");
+    if (!s) return;
+    state = s;
+    render();
+  } catch (e) {}
+}
+
+function taskCard(t) {
+  const total = t.total || 0;
+  const pct = total ? Math.min(100, t.downloaded / total * 100) : 0;
+  const eta = t.speed && total ? fmtEta((total - t.downloaded) / t.speed) : "";
+  const size = total
+    ? `${fmtBytes(t.downloaded)} / ${fmtBytes(total)}`
+    : `${fmtBytes(t.downloaded)} downloaded`;
+  const speed = t.status === "downloading" && t.speed ? `${fmtBytes(t.speed)}/s` : "";
+  const fillCls = t.status === "done" ? "done" : t.status === "error" ? "error" : t.status === "paused" ? "paused" : "";
+  const chipCls = t.status === "done" ? "done" : t.status === "error" ? "error" : t.status;
+
+  let acts = "";
+  if (t.status === "downloading" || t.status === "queued")
+    acts += `<button class="ibtn" data-id="${t.id}" data-act="pause" title="Pause">${icons.pause}</button>`;
+  if (t.status === "paused")
+    acts += `<button class="ibtn" data-id="${t.id}" data-act="resume" title="Resume">${icons.play}</button>`;
+  if (t.status === "error")
+    acts += `<button class="ibtn" data-id="${t.id}" data-act="retry" title="Retry">${icons.retry}</button>`;
+  acts += `<button class="ibtn danger" data-id="${t.id}" data-act="cancel" title="${t.status === "done" ? "Remove" : "Cancel"}">${icons.trash}</button>`;
+
+  let note = "";
+  if (t.error) note = `<div class="note err">${icons.warn}${esc(t.error)}</div>`;
+  else if (t.note) note = `<div class="note ok">${icons.check}${esc(t.note)}</div>`;
+
+  return `<div class="card ${t.status === "done" ? "finished" : ""}">
+    <div class="row">
+      <div class="name" title="${esc(t.url)}">${esc(t.name || t.url)}</div>
+      <div class="spacer"></div>
+      ${t.dest ? `<span class="chip dest" title="Destination">→ ${esc(t.dest)}</span>` : ""}
+      <span class="chip ${chipCls}">${t.status}</span>
+    </div>
+    <div class="bar"><div class="fill ${fillCls}" style="width:${t.status === "done" ? 100 : pct}%"></div></div>
+    <div class="meta">
+      <span>${size}</span>
+      ${speed ? `<b>${speed}</b>` : ""}
+      ${eta ? `<span>${eta}</span>` : ""}
+      <div class="acts">${acts}</div>
+    </div>
+    ${note}
+  </div>`;
+}
+
+function torrentCard(t) {
+  const name = t.name || t.info_hash || `torrent ${t.id}`;
+  const total = t.total_bytes || 0;
+  const done = t.progress_bytes || 0;
+  const pct = total ? Math.min(100, done / total * 100) : 0;
+  const st = (t.state || "").toLowerCase();
+  const paused = st.includes("pause") || st.includes("error");
+  const speed = t.download_speed ? (typeof t.download_speed === "number" ? fmtBytes(t.download_speed) + "/s" : String(t.download_speed)) : "";
+  return `<div class="card">
+    <div class="row"><div class="name">${esc(name)}</div><div class="spacer"></div>
+      <span class="chip ${paused ? "paused" : "downloading"}">${esc(t.state || "live")}</span></div>
+    <div class="bar"><div class="fill ${paused ? "paused" : ""}" style="width:${pct}%"></div></div>
+    <div class="meta">
+      <span>${total ? fmtBytes(done) + " / " + fmtBytes(total) : fmtBytes(done)}</span>
+      ${speed ? `<b>${speed}</b>` : ""}
+      <div class="acts">
+        <button class="ibtn" data-tid="${t.id}" data-tact="${paused ? "resume" : "pause"}" title="${paused ? "Resume" : "Pause"}">${paused ? icons.play : icons.pause}</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+function destOptions(selected) {
+  const dests = state?.settings?.destinations || [];
+  return `<option value="">This Mac</option>` + dests.map(d =>
+    `<option value="${esc(d.name)}" ${d.name === selected ? "selected" : ""}>${esc(d.name)} → ${esc(d.host)}</option>`).join("");
+}
+
+function render() {
+  if (!state) return;
+  $("#gspeed").textContent = fmtBytes(state.globalSpeed) + "/s";
+  $("#gactive").textContent = state.active;
+  $("#gdot").className = "dot" + (state.active ? "" : " idle");
+
+  const tasks = [...(state.tasks || [])].sort((a, b) => {
+    const rank = s => ({downloading: 0, queued: 1, paused: 2, error: 3, done: 4}[s] ?? 5);
+    return rank(a.status) - rank(b.status) || b.added - a.added;
+  });
+  $("#taskCount").textContent = tasks.length;
+  $("#taskList").innerHTML = tasks.length
+    ? tasks.map(taskCard).join("")
+    : `<div class="empty"><div class="big">⚓</div><div>Nothing in the harbor yet.</div><div style="font-size:12px">Paste a link above, or drop a .torrent file.</div></div>`;
+
+  const torrents = state.torrents || [];
+  $("#torrentSection").hidden = !torrents.length;
+  $("#torrentCount").textContent = torrents.length;
+  $("#torrentList").innerHTML = torrents.map(torrentCard).join("");
+
+  const cur = $("#destSelect").value;
+  $("#destSelect").innerHTML = destOptions(cur || state.settings.default_dest || "");
+}
+
+document.addEventListener("click", async e => {
+  const act = e.target.closest("[data-act]");
+  if (act) {
+    await api(`/api/task/${act.dataset.id}/${act.dataset.act}`, {});
+    refresh();
+    return;
+  }
+  const tact = e.target.closest("[data-tact]");
+  if (tact) {
+    const r = await api(`/api/torrent/${tact.dataset.tid}/${tact.dataset.tact}`, {});
+    if (r && r.ok === false) toast(r.error || "torrent action failed", "err");
+    refresh();
+  }
+});
+
+async function addInput() {
+  const raw = $("#urlInput").value.trim();
+  if (!raw) return;
+  const urls = raw.split(/[\s\n]+/).filter(Boolean);
+  const dest = $("#destSelect").value || null;
+  const r = await api("/api/add", { urls, dest });
+  $("#urlInput").value = "";
+  if (r && r.errors && r.errors.length) r.errors.forEach(e => toast(e, "err"));
+  else toast(urls.length === 1 ? "Added" : `Added ${urls.length} links`, "ok");
+  refresh();
+}
+$("#addBtn").onclick = addInput;
+$("#urlInput").addEventListener("keydown", e => { if (e.key === "Enter") addInput(); });
+
+function b64(buf) {
+  const bytes = new Uint8Array(buf);
+  let bin = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  return btoa(bin);
+}
+
+async function addTorrentFile(file) {
+  const buf = await file.arrayBuffer();
+  const r = await api("/api/torrent", { torrent_b64: b64(buf) });
+  if (r && r.ok) toast(`Torrent added: ${file.name}`, "ok");
+  else toast((r && r.error) || "Could not add torrent", "err");
+  refresh();
+}
+$("#torrentFile").addEventListener("change", e => {
+  const f = e.target.files[0];
+  if (f) addTorrentFile(f);
+  e.target.value = "";
+});
+
+let dragDepth = 0;
+window.addEventListener("dragenter", e => { if ([...e.dataTransfer.items].some(i => i.kind === "file")) { dragDepth++; $("#drop").classList.add("on"); } });
+window.addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; $("#drop").classList.remove("on"); } });
+window.addEventListener("dragover", e => e.preventDefault());
+window.addEventListener("drop", e => {
+  e.preventDefault(); dragDepth = 0; $("#drop").classList.remove("on");
+  for (const f of e.dataTransfer.files) {
+    if (f.name.endsWith(".torrent")) addTorrentFile(f);
+    else toast("Only .torrent files can be dropped here", "err");
+  }
+});
+
+$("#settingsBtn").onclick = () => {
+  const s = state?.settings || {};
+  const f = $("#settingsForm");
+  for (const [k, v] of Object.entries(s)) {
+    const el = f.elements[k];
+    if (!el) continue;
+    if (el.type === "checkbox") el.checked = !!v;
+    else el.value = v;
+  }
+  renderDestRows(s.destinations || []);
+  $("#defaultDestSel").innerHTML = destOptions(s.default_dest || "");
+  $("#settingsDialog").showModal();
+};
+
+function destRow(d = {name: "", host: "", path: "", proxy: ""}) {
+  const div = document.createElement("div");
+  div.className = "destrow";
+  div.innerHTML = `
+    <input data-k="name" placeholder="name (e.g. lenovo)" value="${esc(d.name)}"/>
+    <input data-k="host" placeholder="ssh host (e.g. lenovo)" value="${esc(d.host)}"/>
+    <input data-k="path" class="full" placeholder="remote dir (/home/me/Downloads)" value="${esc(d.path)}"/>
+    <input data-k="proxy" class="full" placeholder="ProxyCommand (optional, e.g. nc -x 127.0.0.1:1055 %h %p)" value="${esc(d.proxy)}"/>
+    <div class="rowbtns">
+      <button type="button" class="btn ghost" data-test>Test</button>
+      <button type="button" class="btn ghost" data-del>Remove</button>
+    </div>`;
+  return div;
+}
+
+function renderDestRows(dests) {
+  $("#destRows").innerHTML = "";
+  dests.forEach(d => $("#destRows").appendChild(destRow(d)));
+}
+
+$("#addDest").onclick = () => $("#destRows").appendChild(destRow());
+
+$("#destRows").addEventListener("click", async e => {
+  const row = e.target.closest(".destrow");
+  if (!row) return;
+  if (e.target.matches("[data-del]")) { row.remove(); return; }
+  if (e.target.matches("[data-test]")) {
+    const get = k => row.querySelector(`input[data-k="${k}"]`).value.trim();
+    e.target.textContent = "Testing…";
+    const r = await api("/api/dest/test", { name: get("name"), host: get("host"), path: get("path"), proxy: get("proxy") });
+    e.target.textContent = "Test";
+    if (r && r.ok) toast(`${get("host")}: reachable (${r.result})`, "ok");
+    else toast((r && r.error) || "unreachable", "err");
+  }
+});
+
+$("#settingsForm").addEventListener("submit", async e => {
+  if (e.submitter && e.submitter.value === "save") {
+    e.preventDefault();
+    const f = $("#settingsForm");
+    const s = {};
+    for (const el of f.elements) {
+      if (!el.name) continue;
+      if (el.type === "checkbox") s[el.name] = el.checked;
+      else if (el.type === "number") s[el.name] = Number(el.value);
+      else s[el.name] = el.value;
+    }
+    s.destinations = [...document.querySelectorAll("#destRows .destrow")].map(row => {
+      const o = {};
+      row.querySelectorAll("input[data-k]").forEach(i => o[i.dataset.k] = i.value.trim());
+      return o;
+    }).filter(d => d.name && d.host);
+    s.default_dest = $("#defaultDestSel").value;
+    const r = await api("/api/settings", s);
+    $("#settingsDialog").close();
+    toast(r && r.ok ? "Settings saved" : "Could not save settings", r && r.ok ? "ok" : "err");
+    refresh();
+  }
+});
+
+refresh();
+setInterval(refresh, 700);
+</script>
+</body>
+</html>

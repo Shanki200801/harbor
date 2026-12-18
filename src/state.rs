@@ -1,0 +1,263 @@
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use anyhow::Result;
+use serde::{Deserialize, Serialize};
+
+pub fn now_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum Status {
+    Queued,
+    Downloading,
+    Paused,
+    Done,
+    Error,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Destination {
+    pub name: String,
+    pub host: String,
+    pub path: String,
+    #[serde(default)]
+    pub proxy: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(default)]
+pub struct Settings {
+    pub download_dir: String,
+    pub connections: usize,
+    pub max_concurrent: usize,
+    pub port: u16,
+    pub destinations: Vec<Destination>,
+    pub default_dest: String,
+    pub keep_local: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
+        Settings {
+            download_dir: format!("{home}/Downloads/Harbor"),
+            connections: 8,
+            max_concurrent: 3,
+            port: 8484,
+            destinations: vec![Destination {
+                name: "nas".into(),
+                host: "jidu".into(),
+                path: "/mnt/usb/downloads".into(),
+                proxy: "nc -x 127.0.0.1:1055 %h %p".into(),
+            }],
+            default_dest: String::new(),
+            keep_local: true,
+        }
+    }
+}
+
+pub struct Task {
+    pub id: u64,
+    pub url: String,
+    pub name: Mutex<String>,
+    pub dir: PathBuf,
+    pub dest: Option<String>,
+    pub total: AtomicU64,
+    pub downloaded: AtomicU64,
+    pub prev: AtomicU64,
+    pub speed: AtomicU64,
+    pub status: Mutex<Status>,
+    pub error: Mutex<Option<String>>,
+    pub note: Mutex<Option<String>>,
+    pub paused: AtomicBool,
+    pub cancelled: AtomicBool,
+    pub running: AtomicBool,
+    pub part: Mutex<Option<PathBuf>>,
+    pub added: u64,
+}
+
+impl Task {
+    pub fn new(id: u64, url: String, dir: PathBuf, name: String, dest: Option<String>) -> Self {
+        Task {
+            id,
+            url,
+            name: Mutex::new(name),
+            dir,
+            dest,
+            total: AtomicU64::new(0),
+            downloaded: AtomicU64::new(0),
+            prev: AtomicU64::new(0),
+            speed: AtomicU64::new(0),
+            status: Mutex::new(Status::Queued),
+            error: Mutex::new(None),
+            note: Mutex::new(None),
+            paused: AtomicBool::new(false),
+            cancelled: AtomicBool::new(false),
+            running: AtomicBool::new(false),
+            part: Mutex::new(None),
+            added: now_secs(),
+        }
+    }
+
+    pub fn view(&self) -> TaskView {
+        TaskView {
+            id: self.id,
+            name: self.name.lock().unwrap().clone(),
+            url: self.url.clone(),
+            dir: self.dir.to_string_lossy().to_string(),
+            total: self.total.load(Ordering::Relaxed),
+            downloaded: self.downloaded.load(Ordering::Relaxed),
+            status: *self.status.lock().unwrap(),
+            error: self.error.lock().unwrap().clone(),
+            note: self.note.lock().unwrap().clone(),
+            speed: self.speed.load(Ordering::Relaxed),
+            added: self.added,
+            dest: self.dest.clone(),
+        }
+    }
+}
+
+#[derive(Serialize, Clone)]
+pub struct TaskView {
+    pub id: u64,
+    pub name: String,
+    pub url: String,
+    pub dir: String,
+    pub dest: Option<String>,
+    pub total: u64,
+    pub downloaded: u64,
+    pub status: Status,
+    pub error: Option<String>,
+    pub note: Option<String>,
+    pub speed: u64,
+    pub added: u64,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct PersistedTask {
+    pub id: u64,
+    pub url: String,
+    pub name: String,
+    pub dir: String,
+    #[serde(default)]
+    pub dest: Option<String>,
+    pub total: u64,
+    pub status: Status,
+    pub added: u64,
+}
+
+pub struct App {
+    pub tasks: Mutex<Vec<std::sync::Arc<Task>>>,
+    pub settings: Mutex<Settings>,
+    pub http: reqwest::Client,
+    pub next_id: AtomicU64,
+    pub active: AtomicUsize,
+    pub config_dir: PathBuf,
+}
+
+impl App {
+    pub fn load() -> Result<std::sync::Arc<App>> {
+        let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
+        let config_dir = PathBuf::from(&home).join(".config").join("harbor");
+        std::fs::create_dir_all(&config_dir)?;
+
+        let settings: Settings = std::fs::read(config_dir.join("config.json"))
+            .ok()
+            .and_then(|d| serde_json::from_slice(&d).ok())
+            .unwrap_or_default();
+        std::fs::create_dir_all(&settings.download_dir).ok();
+
+        let http = reqwest::Client::builder()
+            .user_agent("Harbor/0.1")
+            .connect_timeout(std::time::Duration::from_secs(20))
+            .build()?;
+
+        let app = App {
+            tasks: Mutex::new(Vec::new()),
+            settings: Mutex::new(settings),
+            http,
+            next_id: AtomicU64::new(1),
+            active: AtomicUsize::new(0),
+            config_dir,
+        };
+
+        let mut max_id = 0u64;
+        if let Ok(data) = std::fs::read(app.config_dir.join("state.json")) {
+            if let Ok(list) = serde_json::from_slice::<Vec<PersistedTask>>(&data) {
+                let mut tasks = app.tasks.lock().unwrap();
+                for p in list {
+                    max_id = max_id.max(p.id);
+                    let mut task =
+                        Task::new(p.id, p.url, PathBuf::from(p.dir), p.name, p.dest);
+                    task.total.store(p.total, Ordering::Relaxed);
+                    task.added = p.added;
+                    // Auto-resume: anything unfinished goes back in the queue.
+                    let status = match p.status {
+                        Status::Done => Status::Done,
+                        Status::Error => Status::Error,
+                        Status::Paused => Status::Paused,
+                        _ => Status::Queued,
+                    };
+                    *task.status.lock().unwrap() = status;
+                    if status == Status::Done {
+                        task.downloaded.store(p.total, Ordering::Relaxed);
+                    }
+                    tasks.push(std::sync::Arc::new(task));
+                }
+            }
+        }
+        app.next_id.store(max_id + 1, Ordering::SeqCst);
+
+        // Auto-resume queued downloads right away.
+        let arc = std::sync::Arc::new(app);
+        crate::download::schedule(&arc);
+        Ok(arc)
+    }
+
+    pub fn add_task(&self, url: &str, dir: Option<String>, dest: Option<String>) -> u64 {
+        let id = self.next_id.fetch_add(1, Ordering::SeqCst);
+        let dir = dir
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(&self.settings.lock().unwrap().download_dir));
+        std::fs::create_dir_all(&dir).ok();
+        let name = crate::download::name_from_url(url).unwrap_or_default();
+        let task = Task::new(id, url.to_string(), dir, name, dest);
+        self.tasks.lock().unwrap().push(std::sync::Arc::new(task));
+        id
+    }
+
+    pub fn save_settings(&self) {
+        let s = self.settings.lock().unwrap().clone();
+        if let Ok(data) = serde_json::to_vec_pretty(&s) {
+            let _ = std::fs::write(self.config_dir.join("config.json"), data);
+        }
+    }
+
+    pub fn save_state(&self) {
+        let snapshot: Vec<std::sync::Arc<Task>> = self.tasks.lock().unwrap().clone();
+        let list: Vec<PersistedTask> = snapshot
+            .iter()
+            .map(|t| PersistedTask {
+                id: t.id,
+                url: t.url.clone(),
+                name: t.name.lock().unwrap().clone(),
+                dir: t.dir.to_string_lossy().to_string(),
+                dest: t.dest.clone(),
+                total: t.total.load(Ordering::Relaxed),
+                status: *t.status.lock().unwrap(),
+                added: t.added,
+            })
+            .collect();
+        if let Ok(data) = serde_json::to_vec(&list) {
+            let _ = std::fs::write(self.config_dir.join("state.json"), data);
+        }
+    }
+}
