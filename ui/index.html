@@ -82,6 +82,14 @@
   .chip.downloading{color:#bff2ff;border-color:rgba(60,200,240,.35);background:rgba(60,200,240,.1)}
   .chip.downloading::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--accent);
     animation:pulse 1.4s ease infinite}
+  .chip.transferring{color:#b7f7d9;border-color:rgba(61,220,151,.35);background:rgba(61,220,151,.10)}
+  .chip.transferring::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--ok);
+    animation:pulse 1.4s ease infinite}
+  .xfer{display:flex;align-items:center;gap:8px}
+  .xfer>span{font-family:var(--mono);font-size:10px;color:var(--faint);width:18px;flex:none}
+  .xfer .bar{flex:1;margin:6px 0 2px}
+  .fill.tx{background:linear-gradient(90deg,#23b878,var(--ok));box-shadow:0 0 14px rgba(61,220,151,.35)}
+  .fill.tx::after{display:none}
   .chip.queued{color:var(--muted)}
   .chip.paused{color:var(--warn);border-color:rgba(255,200,87,.3);background:rgba(255,200,87,.07)}
   .chip.done{color:var(--ok);border-color:rgba(61,220,151,.3);background:rgba(61,220,151,.08)}
@@ -347,6 +355,9 @@ function taskCard(t) {
     acts += `<button class="ibtn danger" data-id="${t.id}" data-act="delete" title="Delete local file & task">${icons.delFile}</button>`;
 
   const destCfg = t.dest ? (state?.settings?.destinations || []).find(d => d.name === t.dest) : null;
+  const showTx = !!destCfg && destCfg.mode !== "direct";
+  const txTotal = t.transfer_total || total;
+  const txPct = txTotal ? Math.min(100, (t.transfer_done || 0) / txTotal * 100) : 0;
   const whereRaw = t.dest
     ? `${t.dir}/ · then → ${destCfg ? `${destCfg.host}:${destCfg.path}/${t.name}` : t.dest}`
     : `${t.dir}/${t.name}`;
@@ -363,11 +374,13 @@ function taskCard(t) {
       ${t.dest ? `<span class="chip dest" title="Destination">→ ${esc(t.dest)}</span>` : ""}
       <span class="chip ${chipCls}">${t.status}</span>
     </div>
-    <div class="bar"><div class="fill ${fillCls}" style="width:${t.status === "done" ? 100 : pct}%"></div></div>
+    <div class="xfer"><span>DL</span><div class="bar"><div class="fill ${fillCls}" style="width:${t.status === "done" ? 100 : pct}%"></div></div></div>
+    ${showTx ? `<div class="xfer"><span>TX</span><div class="bar" title="Transfer to ${esc(destCfg.host)}:${esc(destCfg.path)}/"><div class="fill tx" style="width:${txPct}%"></div></div></div>` : ""}
     <div class="meta">
       <span>${size}</span>
       ${speed ? `<b>${speed}</b>` : ""}
       ${eta ? `<span>${eta}</span>` : ""}
+      ${showTx ? `<span title="Transferred">TX ${fmtBytes(t.transfer_done || 0)}${txTotal ? " / " + fmtBytes(txTotal) : ""}</span>` : ""}
       <div class="acts">${acts}</div>
     </div>
     <div class="note where" title="${esc(whereTitle)}">↓ ${esc(whereRaw)}</div>
@@ -393,8 +406,11 @@ function torrentCard(t) {
     ? `${seeds} seed${seeds === 1 ? "" : "s"} · ${peers} peer${peers === 1 ? "" : "s"}${seen && !peers ? ` · ${seen} seen` : ""}`
     : "";
   const seeded = finished && t.uploaded_bytes ? `seeded ${fmtBytes(t.uploaded_bytes)}` : "";
-  const chipTxt = finished ? "seeding" : (t.state || "live");
-  const chipCls = paused ? "paused" : finished ? "done" : "downloading";
+  const txTotal = t.transfer_total || (Array.isArray(t.files) ? t.files.filter(f => !(f.attributes && f.attributes.padding)).reduce((a, f) => a + (f.length || 0), 0) : 0);
+  const txPct = txTotal ? Math.min(100, (t.transfer_done || 0) / txTotal * 100) : 0;
+  const transferring = !!t.dest && finished && (t.transfer_done || 0) > 0 && (t.transfer_done || 0) < txTotal;
+  const chipTxt = transferring ? "transferring" : finished ? "seeding" : (t.state || "live");
+  const chipCls = paused ? "paused" : transferring ? "transferring" : finished ? "done" : "downloading";
 
   const destCfg = t.dest ? (state?.settings?.destinations || []).find(d => d.name === t.dest) : null;
   const whereRaw = `${t.output_folder || ""}${t.dest ? ` · then → ${destCfg ? `${destCfg.host}:${destCfg.path}/` : t.dest}` : ""}`;
@@ -428,7 +444,8 @@ function torrentCard(t) {
     <div class="row"><div class="name" title="${esc(name)}">${esc(name)}</div><div class="spacer"></div>
       ${t.dest ? `<span class="chip dest" title="Push to destination on completion">→ ${esc(t.dest)}</span>` : ""}
       <span class="chip ${chipCls}">${esc(chipTxt)}</span></div>
-    <div class="bar"><div class="fill ${paused ? "paused" : finished ? "done" : ""}" style="width:${finished ? 100 : pct}%"></div></div>
+    <div class="xfer"><span>DL</span><div class="bar"><div class="fill ${paused ? "paused" : finished ? "done" : ""}" style="width:${finished ? 100 : pct}%"></div></div></div>
+    ${t.dest ? `<div class="xfer"><span>TX</span><div class="bar" title="Transfer to ${esc(t.dest)}"><div class="fill tx" style="width:${txPct}%"></div></div></div>` : ""}
     <div class="meta">
       <span>${total ? fmtBytes(done) + " / " + fmtBytes(total) : fmtBytes(done)}</span>
       ${speed ? `<b>${speed}</b>` : ""}
@@ -436,6 +453,7 @@ function torrentCard(t) {
       ${peerStr ? `<span class="${noSeeds ? "bad" : ""}" title="Live seeders / peers">${peerStr}</span>` : ""}
       ${upSpeed ? `<span>↑ ${esc(upSpeed)}</span>` : ""}
       ${seeded ? `<span>${seeded}</span>` : ""}
+      ${t.dest ? `<span title="Transferred">TX ${fmtBytes(t.transfer_done || 0)}${txTotal ? " / " + fmtBytes(txTotal) : ""}</span>` : ""}
       <div class="acts">${acts}
       </div>
     </div>
@@ -458,7 +476,7 @@ function render() {
   $("#gdot").className = "dot" + (state.active ? "" : " idle");
 
   const tasks = [...(state.tasks || [])].sort((a, b) => {
-    const rank = s => ({downloading: 0, queued: 1, paused: 2, error: 3, done: 4}[s] ?? 5);
+    const rank = s => ({downloading: 0, transferring: 1, queued: 2, paused: 3, error: 4, done: 5}[s] ?? 6);
     return rank(a.status) - rank(b.status) || b.added - a.added;
   });
   $("#taskCount").textContent = tasks.length;

@@ -5,15 +5,27 @@ use anyhow::{bail, Context, Result};
 
 use crate::state::{App, Destination};
 
-/// Push a finished download to a configured destination (NAS, laptop, server…).
-pub async fn push(app: &Arc<App>, file: &Path, dest_name: &str) -> Result<String> {
-    push_inner(app, file, dest_name, None).await
+/// Push a finished download to a configured destination (NAS, laptop, server…),
+/// counting transferred bytes into `progress` as they are sent.
+pub async fn push_progress(
+    app: &Arc<App>,
+    file: &Path,
+    dest_name: &str,
+    progress: Option<Arc<std::sync::atomic::AtomicU64>>,
+) -> Result<String> {
+    push_inner(app, file, dest_name, None, progress).await
 }
 
 /// Push a finished download to a destination, into a specific remote directory
 /// (used for multi-file torrents, which land in `<remote_dir>/`).
-pub async fn push_to(app: &Arc<App>, file: &Path, dest_name: &str, remote_dir: &str) -> Result<String> {
-    push_inner(app, file, dest_name, Some(remote_dir)).await
+pub async fn push_to(
+    app: &Arc<App>,
+    file: &Path,
+    dest_name: &str,
+    remote_dir: &str,
+    progress: Option<Arc<std::sync::atomic::AtomicU64>>,
+) -> Result<String> {
+    push_inner(app, file, dest_name, Some(remote_dir), progress).await
 }
 
 async fn push_inner(
@@ -21,6 +33,7 @@ async fn push_inner(
     file: &Path,
     dest_name: &str,
     remote_dir: Option<&str>,
+    progress: Option<Arc<std::sync::atomic::AtomicU64>>,
 ) -> Result<String> {
     let (dest, keep) = {
         let s = app.settings.lock().unwrap();
@@ -36,7 +49,7 @@ async fn push_inner(
         bail!("destination '{dest_name}' not found");
     };
     let dir = remote_dir.unwrap_or(&dest.path);
-    copy(file, &dest.host, dir, &dest.proxy).await?;
+    copy(file, &dest.host, dir, &dest.proxy, progress).await?;
     if !keep {
         let _ = std::fs::remove_file(file);
     }
@@ -97,7 +110,13 @@ pub async fn write_remote(dest: &Destination, remote_path: &str, contents: &str)
 /// Copy a file to host:dir over SSH, creating the directory if needed.
 /// Uses `ssh host "cat > file"` instead of scp so it works on minimal hosts
 /// (like OpenWrt routers) that have no SFTP subsystem.
-pub async fn copy(file: &Path, host: &str, dir: &str, proxy: &str) -> Result<()> {
+pub async fn copy(
+    file: &Path,
+    host: &str,
+    dir: &str,
+    proxy: &str,
+    progress: Option<Arc<std::sync::atomic::AtomicU64>>,
+) -> Result<()> {
     if host.is_empty() {
         bail!("host not configured");
     }
@@ -130,9 +149,22 @@ pub async fn copy(file: &Path, host: &str, dir: &str, proxy: &str) -> Result<()>
     let mut child = ssh.spawn().context("spawn ssh")?;
     let mut src = tokio::fs::File::open(file).await?;
     {
-        use tokio::io::AsyncWriteExt;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let mut stdin = child.stdin.take().unwrap();
-        tokio::io::copy(&mut src, &mut stdin).await.context("transfer")?;
+        let mut buf = vec![0u8; 256 * 1024];
+        loop {
+            let n = src.read(&mut buf).await.context("read source")?;
+            if n == 0 {
+                break;
+            }
+            stdin
+                .write_all(&buf[..n])
+                .await
+                .context("transfer")?;
+            if let Some(p) = &progress {
+                p.fetch_add(n as u64, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
         stdin.shutdown().await.ok();
     }
     let st = child.wait().await?;
