@@ -17,9 +17,30 @@ async fn alive() -> bool {
     )
 }
 
+/// Apply configured global torrent rate limits (best effort; no-op when rqbit is down).
+pub async fn apply_limits(app: &Arc<App>) {
+    if !alive().await {
+        return;
+    }
+    let (down, up) = {
+        let s = app.settings.lock().unwrap();
+        (s.torrent_down_bps, s.torrent_up_bps)
+    };
+    let client = reqwest::Client::new();
+    let _ = tokio::time::timeout(
+        Duration::from_secs(2),
+        client
+            .post(format!("{RQBIT}/torrents/limits"))
+            .json(&serde_json::json!({ "download_bps": down, "upload_bps": up }))
+            .send(),
+    )
+    .await;
+}
+
 /// Make sure the rqbit sidecar is running, starting it on demand.
 pub async fn ensure(app: &Arc<App>) -> Result<()> {
     if alive().await {
+        apply_limits(app).await;
         return Ok(());
     }
     let dir = app.settings.lock().unwrap().download_dir.clone();
@@ -34,6 +55,7 @@ pub async fn ensure(app: &Arc<App>) -> Result<()> {
     }
     for _ in 0..50 {
         if alive().await {
+            apply_limits(app).await;
             return Ok(());
         }
         tokio::time::sleep(Duration::from_millis(200)).await;
@@ -115,9 +137,39 @@ pub async fn list() -> Vec<Value> {
             if let Some(v) = stats.pointer("/live/download_speed/human_readable") {
                 obj.insert("download_speed".into(), v.clone());
             }
+            if let Some(v) = stats.get("uploaded_bytes") {
+                obj.insert("uploaded_bytes".into(), v.clone());
+            }
+            if let Some(v) = stats.pointer("/live/upload_speed/human_readable") {
+                obj.insert("upload_speed".into(), v.clone());
+            }
+            if let Some(v) = stats.pointer("/live/snapshot/peer_stats") {
+                obj.insert("peer_stats".into(), v.clone());
+            }
+            if let Some(v) = stats.pointer("/live/time_remaining") {
+                obj.insert("eta_secs".into(), v.clone());
+            }
+            if let Some(v) = stats.get("file_progress") {
+                obj.insert("file_progress".into(), v.clone());
+            }
         }
     }
     torrents
+}
+
+pub async fn update_only_files(app: &Arc<App>, id: &str, only_files: Vec<u64>) -> Result<Value> {
+    ensure(app).await?;
+    let resp = app
+        .http
+        .post(format!("{RQBIT}/torrents/{id}/update_only_files"))
+        .json(&serde_json::json!({ "only_files": only_files }))
+        .send()
+        .await
+        .context("rqbit update_only_files")?;
+    if !resp.status().is_success() {
+        bail!("rqbit: HTTP {} - {}", resp.status(), resp.text().await.unwrap_or_default());
+    }
+    Ok(resp.json().await.unwrap_or(Value::Null))
 }
 
 pub async fn action(app: &Arc<App>, id: &str, action: &str) -> Result<Value> {

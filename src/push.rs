@@ -7,6 +7,21 @@ use crate::state::App;
 
 /// Push a finished download to a configured destination (NAS, laptop, server…).
 pub async fn push(app: &Arc<App>, file: &Path, dest_name: &str) -> Result<String> {
+    push_inner(app, file, dest_name, None).await
+}
+
+/// Push a finished download to a destination, into a specific remote directory
+/// (used for multi-file torrents, which land in `<remote_dir>/`).
+pub async fn push_to(app: &Arc<App>, file: &Path, dest_name: &str, remote_dir: &str) -> Result<String> {
+    push_inner(app, file, dest_name, Some(remote_dir)).await
+}
+
+async fn push_inner(
+    app: &Arc<App>,
+    file: &Path,
+    dest_name: &str,
+    remote_dir: Option<&str>,
+) -> Result<String> {
     let (dest, keep) = {
         let s = app.settings.lock().unwrap();
         (
@@ -20,12 +35,13 @@ pub async fn push(app: &Arc<App>, file: &Path, dest_name: &str) -> Result<String
     let Some(dest) = dest else {
         bail!("destination '{dest_name}' not found");
     };
-    copy(file, &dest.host, &dest.path, &dest.proxy).await?;
+    let dir = remote_dir.unwrap_or(&dest.path);
+    copy(file, &dest.host, dir, &dest.proxy).await?;
     if !keep {
         let _ = std::fs::remove_file(file);
     }
     let name = file.file_name().unwrap_or_default().to_string_lossy();
-    Ok(format!("Pushed to {}:{}/{}", dest.host, dest.path, name))
+    Ok(format!("Pushed to {}:{}/{}", dest.host, dir, name))
 }
 
 /// Copy a file to host:dir over SSH, creating the directory if needed.

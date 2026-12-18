@@ -50,6 +50,7 @@ pub async fn run(app: Arc<App>, task: Arc<Task>) {
     let outcome = run_inner(&app, &task).await;
     match outcome {
         Ok(Some(path)) => {
+            *task.path.lock().unwrap() = Some(path.clone());
             *task.status.lock().unwrap() = Status::Done;
             if let Some(dest) = task.dest.clone() {
                 match crate::push::push(&app, &path, &dest).await {

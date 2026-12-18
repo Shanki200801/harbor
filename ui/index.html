@@ -115,6 +115,14 @@
   .note{color:var(--muted);font-size:12px;margin-top:8px;display:flex;gap:6px;align-items:center;font-family:var(--mono)}
   .note.err{color:var(--err)}
   .note.ok{color:var(--ok)}
+  .note.where{color:var(--faint);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .meta .bad{color:var(--err)}
+  .files{margin-top:8px}
+  .files summary{cursor:pointer;color:var(--faint);font-size:12px;font-family:var(--mono)}
+  .files .frow{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:12px;font-family:var(--mono);padding:3px 0 0 14px}
+  .files .fname{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .files .fsize{margin-left:auto;white-space:nowrap}
+  .files input[type=checkbox]{accent-color:var(--accent)}
 
   .empty{color:var(--faint);text-align:center;padding:38px 26px;border:1px dashed var(--line2);
     border-radius:15px;display:flex;flex-direction:column;align-items:center;gap:10px}
@@ -239,6 +247,12 @@
       </div>
       <div class="field"><label>Port (restart required)</label>
         <input name="port" type="number" min="1024" max="65535"/></div>
+      <div class="grid2">
+        <div class="field"><label>Torrent download limit (bytes/s, blank = none)</label>
+          <input name="torrent_down_bps" type="number" min="0" placeholder="unlimited"/></div>
+        <div class="field"><label>Torrent upload limit (bytes/s, blank = none)</label>
+          <input name="torrent_up_bps" type="number" min="0" placeholder="unlimited"/></div>
+      </div>
       <div class="field"><label>Destinations</label>
         <div id="destRows"></div>
         <button type="button" class="btn ghost" id="addDest">＋ Add destination</button>
@@ -265,6 +279,9 @@ const icons = {
   trash: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>',
   check: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M20 6 9 17l-5-5"/></svg>',
   warn: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>',
+  reveal: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg>',
+  delFile: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6l1 2h3v2H5V5h3l1-2zM6 9h12l-1 11a2 2 0 0 1-2 1.8H9A2 2 0 0 1 7 19L6 9zM10.5 12.5l3 3m0-3l-3 3"/></svg>',
+  forget: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M6 6l12 12"/></svg>',
 };
 
 async function api(path, body) {
@@ -324,7 +341,16 @@ function taskCard(t) {
     acts += `<button class="ibtn" data-id="${t.id}" data-act="resume" title="Resume">${icons.play}</button>`;
   if (t.status === "error")
     acts += `<button class="ibtn" data-id="${t.id}" data-act="retry" title="Retry">${icons.retry}</button>`;
-  acts += `<button class="ibtn danger" data-id="${t.id}" data-act="cancel" title="${t.status === "done" ? "Remove" : "Cancel"}">${icons.trash}</button>`;
+  acts += `<button class="ibtn" data-reveal="task:${t.id}" title="Show in file manager">${icons.reveal}</button>`;
+  acts += `<button class="ibtn danger" data-id="${t.id}" data-act="cancel" title="${t.status === "done" ? "Remove (keep file)" : "Cancel & delete partial"}">${icons.trash}</button>`;
+  if (t.status === "done" && t.path)
+    acts += `<button class="ibtn danger" data-id="${t.id}" data-act="delete" title="Delete local file & task">${icons.delFile}</button>`;
+
+  const destCfg = t.dest ? (state?.settings?.destinations || []).find(d => d.name === t.dest) : null;
+  const whereRaw = t.dest
+    ? `${t.dir}/ · then → ${destCfg ? `${destCfg.host}:${destCfg.path}/${t.name}` : t.dest}`
+    : `${t.dir}/${t.name}`;
+  const whereTitle = `${t.dir}/${t.name}${destCfg ? ` → ${destCfg.host}:${destCfg.path}/${t.name}` : ""}`;
 
   let note = "";
   if (t.error) note = `<div class="note err">${icons.warn}${esc(t.error)}</div>`;
@@ -344,6 +370,7 @@ function taskCard(t) {
       ${eta ? `<span>${eta}</span>` : ""}
       <div class="acts">${acts}</div>
     </div>
+    <div class="note where" title="${esc(whereTitle)}">↓ ${esc(whereRaw)}</div>
     ${note}
   </div>`;
 }
@@ -355,18 +382,66 @@ function torrentCard(t) {
   const pct = total ? Math.min(100, done / total * 100) : 0;
   const st = (t.state || "").toLowerCase();
   const paused = st.includes("pause") || st.includes("error");
+  const finished = !!t.finished;
   const speed = t.download_speed ? (typeof t.download_speed === "number" ? fmtBytes(t.download_speed) + "/s" : String(t.download_speed)) : "";
+  const upSpeed = t.upload_speed && String(t.upload_speed) !== "0.00 MiB/s" ? String(t.upload_speed) : "";
+  const eta = !finished && t.eta_secs ? fmtEta(t.eta_secs) : "";
+  const ps = t.peer_stats || {};
+  const seeds = ps.live_seeders, peers = ps.live, seen = ps.seen;
+  const noSeeds = !finished && seeds === 0 && peers === 0;
+  const peerStr = seeds !== undefined
+    ? `${seeds} seed${seeds === 1 ? "" : "s"} · ${peers} peer${peers === 1 ? "" : "s"}${seen && !peers ? ` · ${seen} seen` : ""}`
+    : "";
+  const seeded = finished && t.uploaded_bytes ? `seeded ${fmtBytes(t.uploaded_bytes)}` : "";
+  const chipTxt = finished ? "seeding" : (t.state || "live");
+  const chipCls = paused ? "paused" : finished ? "done" : "downloading";
+
+  const destCfg = t.dest ? (state?.settings?.destinations || []).find(d => d.name === t.dest) : null;
+  const whereRaw = `${t.output_folder || ""}${t.dest ? ` · then → ${destCfg ? `${destCfg.host}:${destCfg.path}/` : t.dest}` : ""}`;
+  const whereTitle = `${t.output_folder || ""}${destCfg ? ` → ${destCfg.host}:${destCfg.path}/` : ""}`;
+
+  let note = "";
+  if (t.error) note = `<div class="note err">${icons.warn}${esc(t.error)}</div>`;
+  else if (t.push_note && String(t.push_note).startsWith("Push failed")) note = `<div class="note err">${icons.warn}${esc(t.push_note)}</div>`;
+  else if (t.push_note) note = `<div class="note ok">${icons.check}${esc(t.push_note)}</div>`;
+
+  const stopTitle = paused ? (finished ? "Resume seeding" : "Resume") : finished ? "Stop seeding" : "Stop";
+  const acts = `
+        <button class="ibtn" data-tid="${t.id}" data-tact="${paused ? "resume" : "pause"}" title="${stopTitle}">${paused ? icons.play : icons.pause}</button>
+        <button class="ibtn" data-reveal="torrent:${t.id}" title="Show files">${icons.reveal}</button>
+        <button class="ibtn" data-tid="${t.id}" data-tact="forget" title="Remove torrent (keep files)">${icons.forget}</button>
+        <button class="ibtn danger" data-tid="${t.id}" data-tact="delete" title="Delete torrent & files">${icons.trash}</button>`;
+
+  const files = Array.isArray(t.files) ? t.files : [];
+  const fileRows = files.map((f, i) => {
+    const fp = Array.isArray(t.file_progress) ? (t.file_progress[i] || 0) : 0;
+    const fname = (f.components || []).join("/") || f.name || `file ${i}`;
+    const isPad = !!(f.attributes && f.attributes.padding);
+    const inc = f.included !== false;
+    const pct = f.length ? Math.min(100, fp / f.length * 100) : 0;
+    const cb = isPad ? "" : `<input type="checkbox" class="onlyfile" data-tid="${t.id}" data-fidx="${i}" ${inc ? "checked" : ""} ${finished ? "disabled" : ""} title="Download this file"/>`;
+    return `<div class="frow">${cb}<span class="fname" title="${esc(fname)}">${esc(fname)}${isPad ? " (padding)" : ""}</span><span class="fsize">${fmtBytes(fp)} / ${fmtBytes(f.length || 0)}${f.length ? ` · ${Math.round(pct)}%` : ""}</span></div>`;
+  }).join("");
+  const filesHtml = files.length > 1 ? `<details class="files"><summary>${files.length} files</summary>${fileRows}</details>` : "";
+
   return `<div class="card">
-    <div class="row"><div class="name">${esc(name)}</div><div class="spacer"></div>
-      <span class="chip ${paused ? "paused" : "downloading"}">${esc(t.state || "live")}</span></div>
-    <div class="bar"><div class="fill ${paused ? "paused" : ""}" style="width:${pct}%"></div></div>
+    <div class="row"><div class="name" title="${esc(name)}">${esc(name)}</div><div class="spacer"></div>
+      ${t.dest ? `<span class="chip dest" title="Push to destination on completion">→ ${esc(t.dest)}</span>` : ""}
+      <span class="chip ${chipCls}">${esc(chipTxt)}</span></div>
+    <div class="bar"><div class="fill ${paused ? "paused" : finished ? "done" : ""}" style="width:${finished ? 100 : pct}%"></div></div>
     <div class="meta">
       <span>${total ? fmtBytes(done) + " / " + fmtBytes(total) : fmtBytes(done)}</span>
       ${speed ? `<b>${speed}</b>` : ""}
-      <div class="acts">
-        <button class="ibtn" data-tid="${t.id}" data-tact="${paused ? "resume" : "pause"}" title="${paused ? "Resume" : "Pause"}">${paused ? icons.play : icons.pause}</button>
+      ${eta ? `<span>${eta}</span>` : ""}
+      ${peerStr ? `<span class="${noSeeds ? "bad" : ""}" title="Live seeders / peers">${peerStr}</span>` : ""}
+      ${upSpeed ? `<span>↑ ${esc(upSpeed)}</span>` : ""}
+      ${seeded ? `<span>${seeded}</span>` : ""}
+      <div class="acts">${acts}
       </div>
     </div>
+    ${whereRaw ? `<div class="note where" title="${esc(whereTitle)}">↓ ${esc(whereRaw)}</div>` : ""}
+    ${filesHtml}
+    ${note}
   </div>`;
 }
 
@@ -401,18 +476,46 @@ function render() {
 }
 
 document.addEventListener("click", async e => {
+  const rev = e.target.closest("[data-reveal]");
+  if (rev) {
+    const [kind, id] = rev.dataset.reveal.split(":");
+    const r = await api("/api/reveal", { kind, id: Number(id) });
+    if (r && r.ok === false) toast(r.error || "could not reveal", "err");
+    return;
+  }
   const act = e.target.closest("[data-act]");
   if (act) {
-    await api(`/api/task/${act.dataset.id}/${act.dataset.act}`, {});
+    const a = act.dataset.act;
+    const task = (state?.tasks || []).find(t => String(t.id) === act.dataset.id);
+    if (a === "delete" && !confirm(`Delete this download and its local file?\n${task?.path || ""}`)) return;
+    if (a === "cancel" && task && task.status !== "done" && !confirm("Cancel and delete the partial download?")) return;
+    const r = await api(`/api/task/${act.dataset.id}/${a}`, {});
+    if (r && r.ok === false) toast(r.error || "action failed", "err");
     refresh();
     return;
   }
   const tact = e.target.closest("[data-tact]");
   if (tact) {
-    const r = await api(`/api/torrent/${tact.dataset.tid}/${tact.dataset.tact}`, {});
+    const a = tact.dataset.tact;
+    const tor = (state?.torrents || []).find(t => String(t.id) === tact.dataset.tid);
+    if (a === "delete" && !confirm(`Delete this torrent and its files?\n${tor?.output_folder || ""}`)) return;
+    const r = await api(`/api/torrent/${tact.dataset.tid}/${a}`, {});
     if (r && r.ok === false) toast(r.error || "torrent action failed", "err");
     refresh();
   }
+});
+
+document.addEventListener("change", async e => {
+  const cb = e.target.closest(".onlyfile");
+  if (!cb) return;
+  const rows = [...document.querySelectorAll(`.onlyfile[data-tid="${cb.dataset.tid}"]`)];
+  const only = rows.filter(r => r.checked).map(r => Number(r.dataset.fidx));
+  const r = await api(`/api/torrent/${cb.dataset.tid}/update_only_files`, { only_files: only });
+  if (r && r.ok === false) {
+    toast(r.error || "could not update file selection", "err");
+    cb.checked = !cb.checked;
+  } else toast("File selection updated", "ok");
+  refresh();
 });
 
 async function addInput() {
@@ -439,7 +542,7 @@ function b64(buf) {
 
 async function addTorrentFile(file) {
   const buf = await file.arrayBuffer();
-  const r = await api("/api/torrent", { torrent_b64: b64(buf) });
+  const r = await api("/api/torrent", { torrent_b64: b64(buf), dest: $("#destSelect").value || null });
   if (r && r.ok) toast(`Torrent added: ${file.name}`, "ok");
   else toast((r && r.error) || "Could not add torrent", "err");
   refresh();
@@ -469,7 +572,7 @@ $("#settingsBtn").onclick = () => {
     const el = f.elements[k];
     if (!el) continue;
     if (el.type === "checkbox") el.checked = !!v;
-    else el.value = v;
+    else el.value = v ?? "";
   }
   renderDestRows(s.destinations || []);
   $("#defaultDestSel").innerHTML = destOptions(s.default_dest || "");
@@ -520,6 +623,7 @@ $("#settingsForm").addEventListener("submit", async e => {
     for (const el of f.elements) {
       if (!el.name) continue;
       if (el.type === "checkbox") s[el.name] = el.checked;
+      else if ((el.name === "torrent_down_bps" || el.name === "torrent_up_bps") && !el.value) s[el.name] = null;
       else if (el.type === "number") s[el.name] = Number(el.value);
       else s[el.name] = el.value;
     }
