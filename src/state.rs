@@ -13,6 +13,14 @@ pub fn now_secs() -> u64 {
         .unwrap_or(0)
 }
 
+/// Home directory on every platform (Windows has no $HOME).
+pub fn home_dir() -> PathBuf {
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum Status {
@@ -46,9 +54,9 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
+        let home = home_dir();
         Settings {
-            download_dir: format!("{home}/Downloads/Harbor"),
+            download_dir: home.join("Downloads").join("Harbor").to_string_lossy().to_string(),
             connections: 8,
             max_concurrent: 3,
             port: 8484,
@@ -165,8 +173,7 @@ pub struct App {
 
 impl App {
     pub fn load() -> Result<std::sync::Arc<App>> {
-        let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
-        let config_dir = PathBuf::from(&home).join(".config").join("harbor");
+        let config_dir = home_dir().join(".config").join("harbor");
         std::fs::create_dir_all(&config_dir)?;
 
         let settings: Settings = std::fs::read(config_dir.join("config.json"))

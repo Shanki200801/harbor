@@ -1,5 +1,8 @@
 use std::fs::{File, OpenOptions};
+#[cfg(unix)]
 use std::os::unix::fs::FileExt;
+#[cfg(windows)]
+use std::os::windows::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -424,6 +427,31 @@ fn take_next(bm: &mut [u8], cursor: &AtomicUsize) -> Option<usize> {
     None
 }
 
+/// Positional write that works on Unix and Windows.
+fn write_at(file: &File, buf: &[u8], offset: u64) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        file.write_all_at(buf, offset)
+    }
+    #[cfg(windows)]
+    {
+        let mut pos = offset;
+        let mut rest = buf;
+        while !rest.is_empty() {
+            let n = file.seek_write(rest, pos)?;
+            if n == 0 {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::WriteZero,
+                    "failed to write whole buffer",
+                ));
+            }
+            pos += n as u64;
+            rest = &rest[n..];
+        }
+        Ok(())
+    }
+}
+
 async fn fetch_block(app: &App, task: &Task, file: &File, start: u64, end: u64) -> Result<()> {
     let resp = app
         .http
@@ -449,7 +477,7 @@ async fn fetch_block(app: &App, task: &Task, file: &File, start: u64, end: u64) 
                 bail!("interrupted");
             }
             let chunk = chunk.context("read body")?;
-            file.write_all_at(&chunk, pos)?;
+            write_at(file, &chunk, pos)?;
             pos += chunk.len() as u64;
             written += chunk.len() as u64;
             task.downloaded.fetch_add(chunk.len() as u64, Ordering::Relaxed);

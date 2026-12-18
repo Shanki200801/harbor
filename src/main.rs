@@ -230,6 +230,23 @@ async fn ticker(app: Arc<App>) {
     }
 }
 
+fn open_browser(url: &str) {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = std::process::Command::new("open").arg(url).status();
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let _ = std::process::Command::new("cmd")
+            .args(["/C", "start", "", url])
+            .status();
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let _ = std::process::Command::new("xdg-open").arg(url).status();
+    }
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     let app = App::load()?;
@@ -238,9 +255,7 @@ async fn main() -> Result<()> {
     tokio::spawn(ticker(app.clone()));
     tokio::spawn(async move {
         tokio::time::sleep(Duration::from_millis(300)).await;
-        let _ = std::process::Command::new("open")
-            .arg(format!("http://127.0.0.1:{port}"))
-            .status();
+        open_browser(&format!("http://127.0.0.1:{port}"));
     });
 
     println!("Harbor running at http://127.0.0.1:{port}");

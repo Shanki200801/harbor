@@ -23,14 +23,18 @@ No Electron. One binary + one HTML page.
 - **Web UI** - dark, keyboard friendly, drag & drop `.torrent`, pause / resume /
   cancel / retry.
 
-## Build & run
+## Install
+
+Prebuilt binaries for macOS (arm64 / x64), Linux (x64) and Windows (x64) are
+attached to every release on GitHub. Or build it yourself (needs Rust):
 
 ```sh
-cargo build --release
-./target/release/harbor        # opens http://127.0.0.1:8484
+cargo install --path .        # any OS - installs `harbor` into ~/.cargo/bin
+harbor                       # opens http://127.0.0.1:8484
 ```
 
-Torrents need the engine on your `PATH`:
+Windows: `harbor.exe` works as-is; pushing to remote devices uses the built-in
+OpenSSH client. Torrents need the engine on your `PATH`:
 
 ```sh
 cargo install rqbit --locked
