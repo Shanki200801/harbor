@@ -1,5 +1,9 @@
 # Harbor
 
+[![release](https://img.shields.io/github/v/release/Shanki200801/harbor?color=3cc8f0)](https://github.com/Shanki200801/harbor/releases)
+[![CI](https://github.com/Shanki200801/harbor/actions/workflows/release.yml/badge.svg)](https://github.com/Shanki200801/harbor/actions/workflows/release.yml)
+[![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 A small, fast download manager in Rust with a built-in web UI. Think XDM, but
 tiny, and able to drop finished files straight onto your NAS or any other
 SSH-reachable machine on your tailnet.
