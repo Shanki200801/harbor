@@ -147,9 +147,9 @@
 
   .destrow{display:grid;grid-template-columns:1fr 1fr;gap:8px;background:var(--panel2);
     border:1px solid var(--line);border-radius:12px;padding:10px;margin-bottom:8px}
-  .destrow input{background:var(--bg);border:1px solid var(--line);color:var(--text);border-radius:8px;
+  .destrow input,.destrow select{background:var(--bg);border:1px solid var(--line);color:var(--text);border-radius:8px;
     padding:7px 9px;font-size:12.5px;outline:0;min-width:0}
-  .destrow input:focus{border-color:var(--accent)}
+  .destrow input:focus,.destrow select:focus{border-color:var(--accent)}
   .destrow .full{grid-column:1 / -1}
   .destrow .rowbtns{display:flex;gap:6px;justify-content:flex-end;grid-column:1 / -1}
   #destRows{margin-bottom:8px}
@@ -579,7 +579,7 @@ $("#settingsBtn").onclick = () => {
   $("#settingsDialog").showModal();
 };
 
-function destRow(d = {name: "", host: "", path: "", proxy: ""}) {
+function destRow(d = {name: "", host: "", path: "", proxy: "", mode: "auto"}) {
   const div = document.createElement("div");
   div.className = "destrow";
   div.innerHTML = `
@@ -587,6 +587,9 @@ function destRow(d = {name: "", host: "", path: "", proxy: ""}) {
     <input data-k="host" placeholder="ssh host (e.g. lenovo)" value="${esc(d.host)}"/>
     <input data-k="path" class="full" placeholder="remote dir (/home/me/Downloads)" value="${esc(d.path)}"/>
     <input data-k="proxy" class="full" placeholder="ProxyCommand (optional, e.g. nc -x 127.0.0.1:1055 %h %p)" value="${esc(d.proxy)}"/>
+    <select data-k="mode" class="full" title="Transfer mode: auto = direct on destination, then stream in parts, then push after download">
+      ${["auto", "direct", "stream", "push"].map(m => `<option value="${m}" ${d.mode === m ? "selected" : ""}>${m === "auto" ? "auto (direct → stream → push)" : m}</option>`).join("")}
+    </select>
     <div class="rowbtns">
       <button type="button" class="btn ghost" data-test>Test</button>
       <button type="button" class="btn ghost" data-del>Remove</button>
@@ -629,7 +632,7 @@ $("#settingsForm").addEventListener("submit", async e => {
     }
     s.destinations = [...document.querySelectorAll("#destRows .destrow")].map(row => {
       const o = {};
-      row.querySelectorAll("input[data-k]").forEach(i => o[i.dataset.k] = i.value.trim());
+      row.querySelectorAll("[data-k]").forEach(i => o[i.dataset.k] = i.value.trim());
       return o;
     }).filter(d => d.name && d.host);
     s.default_dest = $("#defaultDestSel").value;

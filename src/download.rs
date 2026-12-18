@@ -15,7 +15,7 @@ use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use tokio::task::JoinSet;
 
-use crate::state::{now_secs, App, Status, Task};
+use crate::state::{now_secs, App, Destination, Status, Task};
 
 /// Block size for segmented downloads. Also the resume granularity.
 const BLOCK: u64 = 8 * 1024 * 1024;
@@ -47,17 +47,14 @@ pub fn schedule(app: &Arc<App>) {
 }
 
 pub async fn run(app: Arc<App>, task: Arc<Task>) {
-    let outcome = run_inner(&app, &task).await;
+    let outcome = execute(&app, &task).await;
     match outcome {
-        Ok(Some(path)) => {
-            *task.path.lock().unwrap() = Some(path.clone());
-            *task.status.lock().unwrap() = Status::Done;
-            if let Some(dest) = task.dest.clone() {
-                match crate::push::push(&app, &path, &dest).await {
-                    Ok(note) => *task.note.lock().unwrap() = Some(note),
-                    Err(e) => *task.note.lock().unwrap() = Some(format!("Push failed: {e:#}")),
-                }
+        Ok(Some((note, local_path))) => {
+            if let Some(path) = &local_path {
+                *task.path.lock().unwrap() = Some(path.clone());
             }
+            *task.status.lock().unwrap() = Status::Done;
+            *task.note.lock().unwrap() = note;
         }
         Ok(None) => {
             if task.cancelled.load(Ordering::SeqCst) {
@@ -79,6 +76,534 @@ pub async fn run(app: Arc<App>, task: Arc<Task>) {
     }
     task.speed.store(0, Ordering::SeqCst);
     app.save_state();
+}
+
+/// Download (and, with a destination, transfer) one task according to the
+/// destination's mode:
+/// - `direct`: download on the destination host itself (aria2/curl over SSH); no fallback.
+/// - `stream`: segmented download here, blocks streamed to the destination in parts; no fallback.
+/// - `push`: download here, then push the finished file (the original behavior).
+/// - `auto` (default): direct, falling back to stream on error, then to push-after-download.
+/// Returns Ok(None) when paused/cancelled mid-flight, Ok(Some((note, local_path))).
+async fn execute(
+    app: &Arc<App>,
+    task: &Arc<Task>,
+) -> Result<Option<(Option<String>, Option<PathBuf>)>> {
+    let dest = task.dest.clone().and_then(|name| {
+        app.settings
+            .lock()
+            .unwrap()
+            .destinations
+            .iter()
+            .find(|d| d.name == name)
+            .cloned()
+    });
+    let Some(dest) = dest else {
+        return match run_inner(app, task).await? {
+            Some(path) => Ok(Some((None, Some(path)))),
+            None => Ok(None),
+        };
+    };
+    let mode = if dest.mode.is_empty() {
+        "auto"
+    } else {
+        dest.mode.as_str()
+    };
+    if mode == "push" {
+        return local_then_push(app, task, &dest, Vec::new()).await;
+    }
+
+    let (total, ranges, discovered) = discover(app, task).await;
+    let name = {
+        let cur = task.name.lock().unwrap().clone();
+        if !cur.is_empty() {
+            cur
+        } else if let Some(d) = discovered {
+            d
+        } else {
+            format!("download-{}", task.id)
+        }
+    };
+    let name = truncate_filename(&name);
+    task.total.store(total, Ordering::SeqCst);
+    let mut failures: Vec<String> = Vec::new();
+
+    if mode == "auto" || mode == "direct" {
+        match direct_download(app, task, &dest, &name, total).await {
+            Ok(Some(note)) => {
+                return Ok(Some((Some(prefix_failures(&failures, &note)), None)));
+            }
+            Ok(None) => return Ok(None),
+            Err(e) => {
+                if mode == "direct" {
+                    return Err(e);
+                }
+                failures.push(format!("direct failed ({e:#})"));
+            }
+        }
+    }
+
+    if mode == "auto" || mode == "stream" {
+        if ranges {
+            match stream_download(app, task, &dest, &name, total).await {
+                Ok(Some(note)) => {
+                    return Ok(Some((Some(prefix_failures(&failures, &note)), None)));
+                }
+                Ok(None) => return Ok(None),
+                Err(e) => {
+                    if mode == "stream" {
+                        return Err(e);
+                    }
+                    failures.push(format!("stream failed ({e:#})"));
+                    let part = format!(
+                        "{}/{}.part",
+                        dest.path.trim_end_matches('/'),
+                        name
+                    );
+                    let _ = crate::push::run(
+                        &dest,
+                        &format!("rm -f {}", shquote(&part)),
+                    )
+                    .await;
+                }
+            }
+        } else if mode == "stream" {
+            bail!("server does not support ranges (needed for streaming)");
+        } else {
+            failures.push("stream skipped (server does not support ranges)".to_string());
+        }
+    }
+
+    local_then_push(app, task, &dest, failures).await
+}
+
+fn prefix_failures(failures: &[String], note: &str) -> String {
+    if failures.is_empty() {
+        note.to_string()
+    } else {
+        format!("{}; {}", failures.join("; "), note)
+    }
+}
+
+async fn local_then_push(
+    app: &Arc<App>,
+    task: &Arc<Task>,
+    dest: &Destination,
+    failures: Vec<String>,
+) -> Result<Option<(Option<String>, Option<PathBuf>)>> {
+    match run_inner(app, task).await? {
+        Some(path) => {
+            let note = match crate::push::push(app, &path, &dest.name).await {
+                Ok(n) => n,
+                Err(e) => format!("Push failed: {e:#}"),
+            };
+            Ok(Some((
+                Some(prefix_failures(&failures, &note)),
+                Some(path),
+            )))
+        }
+        None => Ok(None),
+    }
+}
+
+fn shquote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+const DIRECT_SH: &str = r#"#!/bin/bash
+url="$1"; file="$2"
+mkdir -p "$(dirname "$file")" || exit 99
+cd "$(dirname "$file")" || exit 99
+if command -v aria2c >/dev/null 2>&1; then
+  exec aria2c -x16 -s16 -k1M -c --console-log-level=notice --summary-interval=5 -o "$(basename "$file")" "$url"
+else
+  exec curl -L -C - --retry 3 -o "$(basename "$file")" "$url"
+fi
+"#;
+
+/// Download on the destination host itself via SSH (aria2 if present, else curl).
+/// Returns Ok(None) when paused/cancelled mid-flight.
+async fn direct_download(
+    app: &Arc<App>,
+    task: &Arc<Task>,
+    dest: &Destination,
+    name: &str,
+    total: u64,
+) -> Result<Option<String>> {
+    let dir = dest.path.trim_end_matches('/');
+    let file = format!("{dir}/{name}");
+    let script = format!("/tmp/harbor-direct-{}.sh", task.id);
+    crate::push::write_remote(dest, &script, DIRECT_SH).await?;
+    let remote_cmd = format!(
+        "bash {} {} {}",
+        shquote(&script),
+        shquote(&task.url),
+        shquote(&file)
+    );
+    let mut child = crate::push::ssh(dest)
+        .arg(&remote_cmd)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .context("spawn ssh for direct download")?;
+
+    use tokio::io::{AsyncBufReadExt, BufReader};
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+    for stream in [
+        child.stdout.take().map(|s| Box::new(s) as Box<dyn tokio::io::AsyncRead + Unpin + Send>),
+        child.stderr.take().map(|s| Box::new(s) as Box<dyn tokio::io::AsyncRead + Unpin + Send>),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        let tx = tx.clone();
+        tokio::spawn(async move {
+            let mut r = BufReader::new(stream);
+            let mut line = String::new();
+            loop {
+                line.clear();
+                match r.read_line(&mut line).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {
+                        let t = line.trim().trim_end_matches('\r').to_string();
+                        if !t.is_empty() && tx.send(t).is_err() {
+                            break;
+                        }
+                    }
+                }
+            }
+        });
+    }
+    drop(tx);
+
+    let mut tail: std::collections::VecDeque<String> = Default::default();
+    let mut status = None;
+    loop {
+        if task.paused.load(Ordering::SeqCst) || task.cancelled.load(Ordering::SeqCst) {
+            let _ = child.kill().await;
+            return Ok(None);
+        }
+        match tokio::time::timeout(Duration::from_millis(500), rx.recv()).await {
+            Ok(Some(line)) => {
+                if total > 0 {
+                    if let Some(pct) = parse_percent(&line) {
+                        let done = (total as f64 * pct / 100.0) as u64;
+                        task.downloaded.store(done.min(total), Ordering::SeqCst);
+                    }
+                }
+                tail.push_back(line);
+                if tail.len() > 5 {
+                    tail.pop_front();
+                }
+            }
+            Ok(None) => break,
+            Err(_) => {
+                if let Some(st) = child.try_wait()? {
+                    status = Some(st);
+                    break;
+                }
+            }
+        }
+    }
+    let status = match status {
+        Some(s) => s,
+        None => child.wait().await?,
+    };
+    let _ = app;
+    if status.success() {
+        if total > 0 {
+            task.downloaded.store(total, Ordering::SeqCst);
+        }
+        Ok(Some(format!(
+            "Downloaded directly on {}:{}/{}",
+            dest.host, dir, name
+        )))
+    } else {
+        bail!(
+            "remote download exited with {}: {}",
+            status,
+            tail.into_iter().collect::<Vec<_>>().join(" | ")
+        )
+    }
+}
+
+fn parse_percent(line: &str) -> Option<f64> {
+    let idx = line.rfind('%')?;
+    let start = line[..idx]
+        .char_indices()
+        .rev()
+        .skip_while(|(_, c)| c.is_ascii_digit() || *c == '.')
+        .last()
+        .map(|(i, _)| i)?;
+    line[start..idx].trim().parse().ok()
+}
+
+const STREAM_RECV_PY: &str = r#"import sys, os, json
+outdir, fname = sys.argv[1], sys.argv[2]
+os.makedirs(outdir, exist_ok=True)
+tmp = os.path.join(outdir, fname + ".part")
+fd = os.open(tmp, os.O_RDWR | os.O_CREAT | os.O_TRUNC, 0o644)
+def readn(n):
+    data = b""
+    while len(data) < n:
+        chunk = sys.stdin.buffer.read(n - len(data))
+        if not chunk:
+            raise EOFError("stream closed early")
+        data += chunk
+    return data
+size = 0
+while True:
+    line = sys.stdin.buffer.readline()
+    if not line:
+        break
+    m = json.loads(line)
+    t = m.get("t")
+    if t == "hello":
+        size = m["size"]
+        os.ftruncate(fd, size)
+    elif t == "chunk":
+        data = readn(m["len"])
+        os.pwrite(fd, data, m["off"])
+    elif t == "done":
+        os.fsync(fd)
+        os.close(fd)
+        os.rename(tmp, os.path.join(outdir, fname))
+        print("DONE", size, flush=True)
+        break
+"#;
+
+enum StreamMsg {
+    Hello { size: u64 },
+    Chunk { off: u64, data: Vec<u8> },
+    Done,
+}
+
+/// Segmented download here with blocks streamed to the destination in parts
+/// over a single SSH pipe; the receiver `pwrite`s each block at its offset
+/// and renames into place on completion. Returns Ok(None) when paused/cancelled.
+async fn stream_download(
+    app: &Arc<App>,
+    task: &Arc<Task>,
+    dest: &Destination,
+    name: &str,
+    total: u64,
+) -> Result<Option<String>> {
+    use tokio::io::AsyncWriteExt;
+    if total == 0 {
+        bail!("unknown total size (needed for streaming)");
+    }
+    let script = format!("/tmp/harbor-stream-recv-{}.py", task.id);
+    crate::push::write_remote(dest, &script, STREAM_RECV_PY).await?;
+    let remote_cmd = format!(
+        "python3 -u {} {} {}",
+        shquote(&script),
+        shquote(&dest.path),
+        shquote(name)
+    );
+    let mut child = crate::push::ssh(dest)
+        .arg(&remote_cmd)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .context("spawn ssh receiver")?;
+    let mut stdin = child.stdin.take().unwrap();
+
+    let (tx, mut rx) = tokio::sync::mpsc::channel::<StreamMsg>(4);
+    let writer = tokio::spawn(async move {
+        let mut result: Result<()> = Ok(());
+        while let Some(msg) = rx.recv().await {
+            let written = match msg {
+                StreamMsg::Hello { size } => stdin
+                    .write_all(format!("{{\"t\":\"hello\",\"size\":{size}}}\n").as_bytes())
+                    .await
+                    .map_err(anyhow::Error::from),
+                StreamMsg::Chunk { off, data } => {
+                    let header = format!(
+                        "{{\"t\":\"chunk\",\"off\":{off},\"len\":{}}}\n",
+                        data.len()
+                    );
+                    match stdin.write_all(header.as_bytes()).await {
+                        Ok(()) => stdin
+                            .write_all(&data)
+                            .await
+                            .map_err(anyhow::Error::from),
+                        Err(e) => Err(e.into()),
+                    }
+                }
+                StreamMsg::Done => {
+                    let r = stdin
+                        .write_all(b"{\"t\":\"done\"}\n")
+                        .await
+                        .map_err(anyhow::Error::from);
+                    let _ = stdin.flush().await;
+                    let _ = stdin.shutdown().await;
+                    return r;
+                }
+            };
+            if let Err(e) = written {
+                result = Err(e);
+                break;
+            }
+            let _ = stdin.flush().await;
+        }
+        let _ = stdin.shutdown().await;
+        result
+    });
+
+    let nblocks = ((total + BLOCK - 1) / BLOCK) as usize;
+    let cursor = Arc::new(AtomicUsize::new(0));
+    let abort = Arc::new(AtomicBool::new(false));
+    let conns = app
+        .settings
+        .lock()
+        .unwrap()
+        .connections
+        .clamp(1, 16)
+        .min(nblocks.max(1));
+    tx.send(StreamMsg::Hello { size: total }).await.ok();
+
+    let mut js: tokio::task::JoinSet<Result<()>> = tokio::task::JoinSet::new();
+    for _ in 0..conns {
+        js.spawn({
+            let app = app.clone();
+            let task = task.clone();
+            let cursor = cursor.clone();
+            let abort = abort.clone();
+            let tx = tx.clone();
+            async move {
+                stream_worker(app, task, total, nblocks, cursor, abort, tx).await
+            }
+        });
+    }
+    let mut first_err = None;
+    while let Some(res) = js.join_next().await {
+        if let Ok(Err(e)) = res {
+            if first_err.is_none() {
+                first_err = Some(e);
+            }
+        }
+    }
+
+    if task.paused.load(Ordering::SeqCst) || task.cancelled.load(Ordering::SeqCst) {
+        drop(tx);
+        let _ = writer.await;
+        let _ = child.wait_with_output().await;
+        return Ok(None);
+    }
+    if let Some(e) = first_err {
+        drop(tx);
+        let _ = writer.await;
+        let _ = child.wait_with_output().await;
+        return Err(e);
+    }
+    if tx.send(StreamMsg::Done).await.is_err() {
+        bail!("stream writer closed early");
+    }
+    drop(tx);
+    writer.await.context("stream writer panicked")??;
+    let out = child.wait_with_output().await.context("receiver exit")?;
+    let stdout = String::from_utf8_lossy(&out.stdout).to_string();
+    if !out.status.success() || !stdout.contains("DONE") {
+        bail!(
+            "stream receiver failed ({}): {}",
+            out.status,
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+    }
+    let dir = dest.path.trim_end_matches('/');
+    Ok(Some(format!(
+        "Streamed in parts to {}:{}/{}",
+        dest.host, dir, name
+    )))
+}
+
+async fn stream_worker(
+    app: Arc<App>,
+    task: Arc<Task>,
+    total: u64,
+    nblocks: usize,
+    cursor: Arc<AtomicUsize>,
+    abort: Arc<AtomicBool>,
+    tx: tokio::sync::mpsc::Sender<StreamMsg>,
+) -> Result<()> {
+    loop {
+        if abort.load(Ordering::SeqCst)
+            || task.paused.load(Ordering::SeqCst)
+            || task.cancelled.load(Ordering::SeqCst)
+        {
+            abort.store(true, Ordering::SeqCst);
+            return Ok(());
+        }
+        let idx = cursor.fetch_add(1, Ordering::SeqCst);
+        if idx >= nblocks {
+            return Ok(());
+        }
+        let start = idx as u64 * BLOCK;
+        let end = (start + BLOCK).min(total) - 1;
+        let mut last_err = None;
+        for attempt in 0..4u32 {
+            if abort.load(Ordering::SeqCst)
+                || task.paused.load(Ordering::SeqCst)
+                || task.cancelled.load(Ordering::SeqCst)
+            {
+                break;
+            }
+            match fetch_block_bytes(&app, &task, start, end).await {
+                Ok(data) => {
+                    task.downloaded
+                        .fetch_add(data.len() as u64, Ordering::Relaxed);
+                    if tx.send(StreamMsg::Chunk { off: start, data }).await.is_err() {
+                        abort.store(true, Ordering::SeqCst);
+                        return Ok(());
+                    }
+                    last_err = None;
+                    break;
+                }
+                Err(e) => {
+                    last_err = Some(e);
+                    tokio::time::sleep(Duration::from_millis(500 * (attempt as u64 + 1))).await;
+                }
+            }
+        }
+        if task.paused.load(Ordering::SeqCst) || task.cancelled.load(Ordering::SeqCst) {
+            abort.store(true, Ordering::SeqCst);
+            return Ok(());
+        }
+        if let Some(e) = last_err {
+            abort.store(true, Ordering::SeqCst);
+            return Err(e);
+        }
+    }
+}
+
+async fn fetch_block_bytes(app: &App, task: &Task, start: u64, end: u64) -> Result<Vec<u8>> {
+    let resp = app
+        .http
+        .get(&task.url)
+        .header(RANGE, format!("bytes={start}-{end}"))
+        .send()
+        .await
+        .context("range request")?;
+    if resp.status() == StatusCode::OK && start > 0 {
+        bail!("server ignored range request");
+    }
+    if !(resp.status().is_success() || resp.status() == StatusCode::PARTIAL_CONTENT) {
+        bail!("HTTP {}", resp.status());
+    }
+    let mut buf: Vec<u8> = Vec::with_capacity((end - start + 1) as usize);
+    let mut stream = resp.bytes_stream();
+    while let Some(chunk) = stream.next().await {
+        if task.paused.load(Ordering::SeqCst) || task.cancelled.load(Ordering::SeqCst) {
+            bail!("interrupted");
+        }
+        buf.extend_from_slice(&chunk.context("read body")?);
+    }
+    if buf.len() as u64 != end - start + 1 {
+        bail!("short block: {} of {}", buf.len(), end - start + 1);
+    }
+    Ok(buf)
 }
 
 pub fn cleanup(app: &Arc<App>, task: &Arc<Task>) {

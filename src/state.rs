@@ -32,6 +32,10 @@ pub enum Status {
     Error,
 }
 
+fn default_dest_mode() -> String {
+    "auto".to_string()
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Destination {
     pub name: String,
@@ -39,6 +43,10 @@ pub struct Destination {
     pub path: String,
     #[serde(default)]
     pub proxy: String,
+    /// Transfer strategy: "auto" (direct, then stream in parts, then push
+    /// after download), "direct", "stream", or "push".
+    #[serde(default = "default_dest_mode")]
+    pub mode: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -70,6 +78,7 @@ impl Default for Settings {
                 host: "jidu".into(),
                 path: "/mnt/usb/downloads".into(),
                 proxy: "nc -x 127.0.0.1:1055 %h %p".into(),
+                mode: "auto".into(),
             }],
             default_dest: String::new(),
             keep_local: true,
