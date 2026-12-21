@@ -55,7 +55,58 @@ No Electron. One binary + one HTML page.
 ## Install
 
 Prebuilt binaries for macOS (arm64 / x64), Linux (x64) and Windows (x64) are
-attached to every release on GitHub. Or build it yourself (needs Rust):
+attached to every release on GitHub.
+
+### macOS
+
+The release binary is ad-hoc signed, not notarized, so Gatekeeper may block a
+copy downloaded through a browser ("cannot be opened because the developer
+cannot be verified" / "harbor is damaged"). Pick the asset for your CPU
+(`harbor-aarch64-apple-darwin` on Apple Silicon, `harbor-x86_64-apple-darwin`
+on Intel) and install it with `curl` (or `gh release download`), which avoids
+the browser quarantine flag:
+
+```sh
+mkdir -p ~/.local/bin
+case "$(uname -m)" in
+  arm64|aarch64) asset=harbor-aarch64-apple-darwin ;;
+  *)             asset=harbor-x86_64-apple-darwin ;;
+esac
+curl -fL -o ~/.local/bin/harbor \
+  "https://github.com/Shanki200801/harbor/releases/latest/download/$asset"
+chmod +x ~/.local/bin/harbor
+~/.local/bin/harbor          # opens http://127.0.0.1:8484
+```
+
+If you downloaded the binary through a browser instead, move it into place and
+remove the quarantine attribute:
+
+```sh
+mkdir -p ~/.local/bin
+mv ~/Downloads/harbor-aarch64-apple-darwin ~/.local/bin/harbor   # or x86_64 on Intel
+chmod +x ~/.local/bin/harbor
+xattr -d com.apple.quarantine ~/.local/bin/harbor 2>/dev/null || true
+```
+
+If macOS still refuses to launch it, sign the binary locally and clear the
+quarantine flag recursively, or click **Open Anyway** under **System Settings →
+Privacy & Security**:
+
+```sh
+codesign --force --sign - ~/.local/bin/harbor
+xattr -dr com.apple.quarantine ~/.local/bin/harbor 2>/dev/null || true
+```
+
+Make sure `~/.local/bin` is on your `PATH`, then run `harbor`. Torrents need
+the rqbit engine available as `rqbit` on your `PATH`:
+
+```sh
+brew install rqbit           # or: cargo install rqbit --locked
+```
+
+### Build from source
+
+Needs Rust:
 
 ```sh
 cargo install --path .        # any OS - installs `harbor` into ~/.cargo/bin
