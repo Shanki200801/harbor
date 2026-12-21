@@ -5,8 +5,8 @@ use std::os::unix::fs::FileExt;
 use std::os::windows::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Context, Result};
 use futures_util::StreamExt;
@@ -15,22 +15,85 @@ use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use tokio::task::JoinSet;
 
-use crate::state::{now_secs, App, Destination, Status, Task};
+use crate::state::{now_secs, App, Destination, Settings, Status, Task};
+use chrono::Timelike;
 
 /// Block size for segmented downloads. Also the resume granularity.
 const BLOCK: u64 = 8 * 1024 * 1024;
 
+/// True when new downloads may start now (schedule window is open).
+pub fn schedule_allowed(settings: &Settings) -> bool {
+    if !settings.schedule_enabled {
+        return true;
+    }
+    let parse = |s: &str| -> Option<u32> {
+        let mut it = s.trim().split(':');
+        let h: u32 = it.next()?.parse().ok()?;
+        let m: u32 = it.next()?.parse().ok()?;
+        if h < 24 && m < 60 {
+            Some(h * 60 + m)
+        } else {
+            None
+        }
+    };
+    let start = parse(&settings.schedule_start).unwrap_or(0);
+    let end = parse(&settings.schedule_end).unwrap_or(24 * 60 - 1);
+    if start == end {
+        return true;
+    }
+    let now = chrono::Local::now();
+    let cur = now.hour() * 60 + now.minute();
+    if start < end {
+        cur >= start && cur < end
+    } else {
+        cur >= start || cur < end
+    }
+}
+
+static RATE: LazyLock<Mutex<(Instant, u64)>> = LazyLock::new(|| Mutex::new((Instant::now(), 0)));
+
+/// Global HTTP download throttle (bytes/s across all transfers).
+async fn throttle(app: &App, n: u64) {
+    let limit = app.settings.lock().unwrap().http_limit_bps.unwrap_or(0);
+    if limit == 0 || n == 0 {
+        return;
+    }
+    let now = Instant::now();
+    let delay = {
+        let mut st = RATE.lock().unwrap();
+        if now.duration_since(st.0).as_secs_f64() >= 1.0 {
+            st.0 = now;
+            st.1 = 0;
+        }
+        st.1 = st.1.saturating_add(n);
+        let need = st.1 as f64 / limit as f64;
+        let elapsed = now.duration_since(st.0).as_secs_f64();
+        (need - elapsed).max(0.0)
+    };
+    if delay > 0.0 {
+        tokio::time::sleep(Duration::from_secs_f64(delay.min(2.0))).await;
+    }
+}
+
 pub fn schedule(app: &Arc<App>) {
-    let max = app.settings.lock().unwrap().max_concurrent.max(1);
+    let (max, allowed) = {
+        let s = app.settings.lock().unwrap();
+        (s.max_concurrent.max(1), schedule_allowed(&s))
+    };
+    if !allowed {
+        return;
+    }
     loop {
         if app.active.load(Ordering::SeqCst) >= max {
             break;
         }
+        let now = now_secs();
         let snapshot: Vec<Arc<Task>> = app.tasks.lock().unwrap().clone();
         let next = snapshot.into_iter().find(|t| {
             *t.status.lock().unwrap() == Status::Queued
                 && !t.running.load(Ordering::SeqCst)
                 && !t.paused.load(Ordering::SeqCst)
+                && t.retry_at.load(Ordering::Relaxed) <= now
         });
         let Some(task) = next else { break };
         task.running.store(true, Ordering::SeqCst);
@@ -55,6 +118,9 @@ pub async fn run(app: Arc<App>, task: Arc<Task>) {
             }
             *task.status.lock().unwrap() = Status::Done;
             *task.note.lock().unwrap() = note;
+            task.retries.store(0, Ordering::SeqCst);
+            task.retry_at.store(0, Ordering::SeqCst);
+            crate::history::record_complete(&app, &task, local_path.as_deref());
         }
         Ok(None) => {
             if task.cancelled.load(Ordering::SeqCst) {
@@ -69,8 +135,27 @@ pub async fn run(app: Arc<App>, task: Arc<Task>) {
             } else if task.paused.load(Ordering::SeqCst) {
                 *task.status.lock().unwrap() = Status::Paused;
             } else {
-                *task.error.lock().unwrap() = Some(format!("{e:#}"));
-                *task.status.lock().unwrap() = Status::Error;
+                let (auto, max_retries) = {
+                    let s = app.settings.lock().unwrap();
+                    (s.auto_retry, s.auto_retry_max.max(1))
+                };
+                let tries = task.retries.load(Ordering::Relaxed);
+                if auto && tries < max_retries {
+                    task.retries.store(tries + 1, Ordering::SeqCst);
+                    let delay = 15u64 * (tries as u64 + 1);
+                    task.retry_at.store(now_secs() + delay, Ordering::SeqCst);
+                    *task.error.lock().unwrap() = None;
+                    *task.note.lock().unwrap() = Some(format!(
+                        "Auto-retry {}/{max_retries} in {delay}s after error: {e:#}",
+                        tries + 1
+                    ));
+                    task.downloaded.store(0, Ordering::SeqCst);
+                    task.prev.store(0, Ordering::SeqCst);
+                    *task.status.lock().unwrap() = Status::Queued;
+                } else {
+                    *task.error.lock().unwrap() = Some(format!("{e:#}"));
+                    *task.status.lock().unwrap() = Status::Error;
+                }
             }
         }
     }
@@ -224,12 +309,18 @@ fn shquote(s: &str) -> String {
 }
 
 const DIRECT_SH: &str = r#"#!/bin/bash
-url="$1"; file="$2"
+url="$1"; file="$2"; limit="$3"
 mkdir -p "$(dirname "$file")" || exit 99
 cd "$(dirname "$file")" || exit 99
 if command -v aria2c >/dev/null 2>&1; then
+  if [ -n "$limit" ]; then
+    exec aria2c -x16 -s16 -k1M -c --console-log-level=notice --summary-interval=5 --max-download-limit="$limit" -o "$(basename "$file")" "$url"
+  fi
   exec aria2c -x16 -s16 -k1M -c --console-log-level=notice --summary-interval=5 -o "$(basename "$file")" "$url"
 else
+  if [ -n "$limit" ]; then
+    exec curl --fail -L -C - --retry 3 --limit-rate "$limit" -o "$(basename "$file")" "$url"
+  fi
   exec curl --fail -L -C - --retry 3 -o "$(basename "$file")" "$url"
 fi
 "#;
@@ -257,11 +348,20 @@ async fn direct_download(
         .await;
     }
     crate::push::write_remote(dest, &script, DIRECT_SH).await?;
+    let limit = app
+        .settings
+        .lock()
+        .unwrap()
+        .http_limit_bps
+        .filter(|v| *v > 0)
+        .map(|v| v.to_string())
+        .unwrap_or_default();
     let remote_cmd = format!(
-        "bash {} {} {}",
+        "bash {} {} {} {}",
         shquote(&script),
         shquote(&task.url),
-        shquote(&file)
+        shquote(&file),
+        shquote(&limit)
     );
     let mut child = crate::push::ssh(dest)
         .arg(&remote_cmd)
@@ -650,6 +750,7 @@ async fn fetch_block_bytes(app: &App, task: &Task, start: u64, end: u64) -> Resu
     if buf.len() as u64 != end - start + 1 {
         bail!("short block: {} of {}", buf.len(), end - start + 1);
     }
+    throttle(app, buf.len() as u64).await;
     Ok(buf)
 }
 
@@ -1086,6 +1187,7 @@ async fn fetch_block(app: &App, task: &Task, file: &File, start: u64, end: u64) 
             pos += chunk.len() as u64;
             written += chunk.len() as u64;
             task.downloaded.fetch_add(chunk.len() as u64, Ordering::Relaxed);
+            throttle(app, chunk.len() as u64).await;
         }
         if pos != end + 1 {
             bail!("short block: {} of {}", pos - start, end - start + 1);
@@ -1185,6 +1287,7 @@ async fn single(app: &Arc<App>, task: &Arc<Task>, part: &Path) -> Result<bool> {
         let chunk = chunk.context("read body")?;
         f.write_all(&chunk)?;
         task.downloaded.fetch_add(chunk.len() as u64, Ordering::Relaxed);
+        throttle(app, chunk.len() as u64).await;
     }
     Ok(true)
 }

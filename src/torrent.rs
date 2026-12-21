@@ -184,3 +184,40 @@ pub async fn action(app: &Arc<App>, id: &str, action: &str) -> Result<Value> {
     }
     Ok(resp.json().await.unwrap_or(Value::Null))
 }
+
+
+/// URL of rqbit's range-capable streaming endpoint for file `idx` of a torrent.
+pub fn stream_url(id: &str, idx: u32) -> String {
+    format!("{RQBIT}/torrents/{id}/stream/{idx}")
+}
+
+async fn fetch_json(app: &Arc<App>, path: &str) -> Value {
+    match tokio::time::timeout(Duration::from_secs(5), app.http.get(format!("{RQBIT}{path}")).send()).await {
+        Ok(Ok(r)) if r.status().is_success() => r.json::<Value>().await.unwrap_or(Value::Null),
+        _ => Value::Null,
+    }
+}
+
+/// Torrent detail merged with peer stats and transfer stats.
+pub async fn detail(app: &Arc<App>, id: &str) -> Result<Value> {
+    ensure(app).await?;
+    let resp = app
+        .http
+        .get(format!("{RQBIT}/torrents/{id}"))
+        .send()
+        .await
+        .context("rqbit torrent detail")?;
+    if !resp.status().is_success() {
+        bail!("rqbit: HTTP {} - {}", resp.status(), resp.text().await.unwrap_or_default());
+    }
+    let torrent: Value = resp.json().await.unwrap_or(Value::Null);
+    let peer_stats = fetch_json(app, &format!("/torrents/{id}/peer_stats")).await;
+    let stats = fetch_json(app, &format!("/torrents/{id}/stats/v1")).await;
+    let haves = fetch_json(app, &format!("/torrents/{id}/haves")).await;
+    Ok(serde_json::json!({
+        "torrent": torrent,
+        "peer_stats": peer_stats,
+        "stats": stats,
+        "haves": haves,
+    }))
+}

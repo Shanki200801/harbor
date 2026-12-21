@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -52,6 +52,14 @@ pub struct Destination {
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct SavedFolder {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub dir: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct Settings {
     pub download_dir: String,
@@ -65,6 +73,35 @@ pub struct Settings {
     pub torrent_down_bps: Option<u64>,
     #[serde(default)]
     pub torrent_up_bps: Option<u64>,
+    /// Sort finished downloads into category folders under download_dir.
+    #[serde(default)]
+    pub sort_enabled: bool,
+    /// Custom folder names per category (votes/music/documents/archives/apps/images/other).
+    #[serde(default)]
+    pub sort_folders: HashMap<String, String>,
+    /// Quick-access local folders shown in the add bar.
+    #[serde(default)]
+    pub saved_folders: Vec<SavedFolder>,
+    /// Global HTTP download speed limit in bytes/s (None = unlimited).
+    #[serde(default)]
+    pub http_limit_bps: Option<u64>,
+    /// Start new downloads only inside [schedule_start, schedule_end) (HH:MM).
+    #[serde(default)]
+    pub schedule_enabled: bool,
+    #[serde(default)]
+    pub schedule_start: String,
+    #[serde(default)]
+    pub schedule_end: String,
+    /// Automatically retry failed downloads with backoff.
+    #[serde(default)]
+    pub auto_retry: bool,
+    #[serde(default)]
+    pub auto_retry_max: u32,
+    /// UI theme ("dark" or "light") and accent color.
+    #[serde(default)]
+    pub theme: String,
+    #[serde(default)]
+    pub accent: String,
 }
 
 impl Default for Settings {
@@ -86,6 +123,17 @@ impl Default for Settings {
             keep_local: true,
             torrent_down_bps: None,
             torrent_up_bps: None,
+            sort_enabled: false,
+            sort_folders: HashMap::new(),
+            saved_folders: Vec::new(),
+            http_limit_bps: None,
+            schedule_enabled: false,
+            schedule_start: "00:00".into(),
+            schedule_end: "23:59".into(),
+            auto_retry: true,
+            auto_retry_max: 3,
+            theme: "dark".into(),
+            accent: "#3cc8f0".into(),
         }
     }
 }
@@ -113,6 +161,12 @@ pub struct Task {
     pub transfer_done: Arc<AtomicU64>,
     pub transfer_total: AtomicU64,
     pub added: u64,
+    /// Auto-sort category (videos, music, ...).
+    pub category: Mutex<String>,
+    /// Number of automatic retries attempted so far.
+    pub retries: AtomicU32,
+    /// Earliest unix time to retry a failed download (0 = no pending delay).
+    pub retry_at: AtomicU64,
 }
 
 impl Task {
@@ -138,6 +192,9 @@ impl Task {
             transfer_done: Arc::new(AtomicU64::new(0)),
             transfer_total: AtomicU64::new(0),
             added: now_secs(),
+            category: Mutex::new(String::new()),
+            retries: AtomicU32::new(0),
+            retry_at: AtomicU64::new(0),
         }
     }
 
@@ -163,6 +220,9 @@ impl Task {
                 .map(|p| p.to_string_lossy().to_string()),
             transfer_done: self.transfer_done.load(Ordering::Relaxed),
             transfer_total: self.transfer_total.load(Ordering::Relaxed),
+            category: self.category.lock().unwrap().clone(),
+            retries: self.retries.load(Ordering::Relaxed),
+            retry_at: self.retry_at.load(Ordering::Relaxed),
         }
     }
 }
@@ -193,6 +253,9 @@ pub struct TaskView {
     pub path: Option<String>,
     pub transfer_done: u64,
     pub transfer_total: u64,
+    pub category: String,
+    pub retries: u32,
+    pub retry_at: u64,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -208,6 +271,8 @@ pub struct PersistedTask {
     pub total: u64,
     pub status: Status,
     pub added: u64,
+    #[serde(default)]
+    pub category: String,
 }
 
 pub struct App {
@@ -220,6 +285,11 @@ pub struct App {
     pub torrent_dests: Mutex<HashMap<u64, TorrentDest>>,
     /// Live per-torrent transfer counters (runtime only, not persisted).
     pub torrent_transfer: Mutex<HashMap<u64, Arc<AtomicU64>>>,
+    pub history: Mutex<Vec<crate::history::HistoryEntry>>,
+    pub stats: Mutex<crate::history::Stats>,
+    pub feeds: Mutex<crate::feeds::FeedsData>,
+    pub feeds_lock: tokio::sync::Mutex<()>,
+    pub watches: Mutex<Vec<crate::search::Watch>>,
 }
 
 impl App {
@@ -243,6 +313,10 @@ impl App {
             .and_then(|d| serde_json::from_slice(&d).ok())
             .unwrap_or_default();
 
+        let (history, stats) = crate::history::load(&config_dir);
+        let feeds = crate::feeds::load(&config_dir);
+        let watches = crate::search::load_watches(&config_dir);
+
         let app = App {
             tasks: Mutex::new(Vec::new()),
             settings: Mutex::new(settings),
@@ -252,6 +326,11 @@ impl App {
             config_dir,
             torrent_dests: Mutex::new(torrent_dests),
             torrent_transfer: Mutex::new(HashMap::new()),
+            history: Mutex::new(history),
+            stats: Mutex::new(stats),
+            feeds: Mutex::new(feeds),
+            feeds_lock: tokio::sync::Mutex::new(()),
+            watches: Mutex::new(watches),
         };
 
         let mut max_id = 0u64;
@@ -267,6 +346,7 @@ impl App {
                         *task.path.lock().unwrap() = Some(PathBuf::from(path));
                     }
                     task.added = p.added;
+                    *task.category.lock().unwrap() = p.category.clone();
                     // Auto-resume: anything unfinished goes back in the queue.
                     let status = match p.status {
                         Status::Done => Status::Done,
@@ -290,14 +370,40 @@ impl App {
         Ok(arc)
     }
 
-    pub fn add_task(&self, url: &str, dir: Option<String>, dest: Option<String>) -> u64 {
+    /// Add an HTTP download, applying auto-sort when no explicit folder was given.
+    pub fn add_task_named(
+        &self,
+        url: &str,
+        dir: Option<String>,
+        dest: Option<String>,
+        name: Option<String>,
+        category: &str,
+    ) -> u64 {
         let id = self.next_id.fetch_add(1, Ordering::SeqCst);
-        let dir = dir
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from(&self.settings.lock().unwrap().download_dir));
+        let settings = self.settings.lock().unwrap().clone();
+        let guessed = name
+            .clone()
+            .filter(|n| !n.trim().is_empty())
+            .or_else(|| crate::download::name_from_url(url))
+            .unwrap_or_default();
+        let cat = if !category.trim().is_empty() {
+            category.trim().to_string()
+        } else {
+            crate::sort::category_for(&guessed).to_string()
+        };
+        let dir = match dir.filter(|d| !d.trim().is_empty()) {
+            Some(d) => PathBuf::from(d),
+            None => {
+                if settings.sort_enabled {
+                    crate::sort::sorted_dir(&settings, &guessed)
+                } else {
+                    PathBuf::from(&settings.download_dir)
+                }
+            }
+        };
         std::fs::create_dir_all(&dir).ok();
-        let name = crate::download::name_from_url(url).unwrap_or_default();
-        let task = Task::new(id, url.to_string(), dir, name, dest);
+        let task = Task::new(id, url.to_string(), dir, guessed, dest);
+        *task.category.lock().unwrap() = cat;
         self.tasks.lock().unwrap().push(std::sync::Arc::new(task));
         id
     }
@@ -350,6 +456,7 @@ impl App {
                 total: t.total.load(Ordering::Relaxed),
                 status: *t.status.lock().unwrap(),
                 added: t.added,
+                category: t.category.lock().unwrap().clone(),
             })
             .collect();
         if let Ok(data) = serde_json::to_vec(&list) {
