@@ -1,6 +1,6 @@
 [package]
 name = "harbor"
-version = "0.2.1"
+version = "0.3.0"
 edition = "2021"
 description = "Lightweight download manager: parallel HTTP downloads, queue, NAS offload, torrents"
 
@@ -12,6 +12,10 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 futures-util = "0.3"
 anyhow = "1"
+regex = "1"
+url = "2"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+flate2 = "1"
 
 [profile.release]
 opt-level = "s"

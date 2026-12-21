@@ -1,7 +1,14 @@
 mod download;
+mod feeds;
+mod history;
 mod push;
+mod search;
+mod share;
+mod sort;
 mod state;
+mod subtitles;
 mod torrent;
+mod util;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -10,8 +17,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Result;
+use axum::body::Body;
 use axum::extract::{Path as AxPath, State};
-use axum::response::Html;
+use axum::http::{header, HeaderMap, StatusCode};
+use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
@@ -30,6 +39,18 @@ fn router(app: Arc<App>) -> Router {
         .route("/api/torrent/:id/:action", post(api_torrent_action))
         .route("/api/dest/test", post(api_dest_test))
         .route("/api/reveal", post(api_reveal))
+        .route("/api/search", post(api_search))
+        .route("/api/feeds", post(api_feeds))
+        .route("/api/feeds/check", post(api_feeds_check))
+        .route("/api/watches", post(api_watches))
+        .route("/api/watches/check", post(api_watch_check))
+        .route("/api/subtitles/search", post(api_subtitles_search))
+        .route("/api/subtitles/download", post(api_subtitles_download))
+        .route("/api/verify", post(api_verify))
+        .route("/api/backup", get(api_backup))
+        .route("/api/restore", post(api_restore))
+        .route("/api/torrent/:id/detail", get(api_torrent_detail))
+        .route("/api/torrent/:id/stream/:idx", get(api_torrent_stream))
         .with_state(app)
 }
 
@@ -141,12 +162,30 @@ async fn api_state(State(app): State<Arc<App>>) -> Json<Value> {
             }
         }
     }
+    let schedule_active = download::schedule_allowed(&settings);
+    let feeds_data = app.feeds.lock().unwrap().clone();
+    let watches = app.watches.lock().unwrap().clone();
+    let history_list: Vec<history::HistoryEntry> = app
+        .history
+        .lock()
+        .unwrap()
+        .iter()
+        .take(150)
+        .cloned()
+        .collect();
+    let stats = app.stats.lock().unwrap().clone();
     Json(json!({
         "tasks": tasks,
         "settings": settings,
         "globalSpeed": global,
         "active": active,
         "torrents": torrents,
+        "feeds": feeds_data,
+        "watches": watches,
+        "history": history_list,
+        "stats": stats,
+        "schedule_active": schedule_active,
+        "version": env!("CARGO_PKG_VERSION"),
     }))
 }
 
@@ -155,11 +194,41 @@ struct AddReq {
     urls: Vec<String>,
     dir: Option<String>,
     dest: Option<String>,
+    #[serde(default)]
+    force: bool,
 }
 
 async fn api_add(State(app): State<Arc<App>>, Json(req): Json<AddReq>) -> Json<Value> {
+    // Duplicate detection: refuse the batch if any URL is already queued,
+    // downloaded, or in history, unless the caller confirms with force=true.
+    if !req.force {
+        let snapshot: Vec<Arc<state::Task>> = app.tasks.lock().unwrap().clone();
+        let mut known: HashSet<String> = snapshot
+            .iter()
+            .filter(|t| *t.status.lock().unwrap() != Status::Error)
+            .map(|t| t.url.clone())
+            .collect();
+        for h in app.history.lock().unwrap().iter() {
+            known.insert(h.url.clone());
+        }
+        let mut dupes: Vec<String> = Vec::new();
+        for raw in &req.urls {
+            let u = raw.trim();
+            if u.is_empty() || u.starts_with("magnet:") {
+                continue;
+            }
+            if known.contains(u) && !dupes.iter().any(|d| d == u) {
+                dupes.push(u.to_string());
+            }
+        }
+        if !dupes.is_empty() {
+            return Json(json!({ "added": [], "errors": [], "duplicates": dupes }));
+        }
+    }
+
     let mut added = Vec::new();
     let mut errors = Vec::new();
+    let mut resolved = Vec::new();
     for raw in req.urls {
         let url = raw.trim().to_string();
         if url.is_empty() {
@@ -178,14 +247,39 @@ async fn api_add(State(app): State<Arc<App>>, Json(req): Json<AddReq>) -> Json<V
                 }
                 Err(e) => errors.push(format!("{e:#}")),
             }
+        } else if share::is_share_link(&url) {
+            match share::resolve(&app.http, &url).await {
+                Ok(res) => {
+                    let cat = res
+                        .name
+                        .as_deref()
+                        .map(sort::category_for)
+                        .unwrap_or("");
+                    let id = app.add_task_named(
+                        &res.url,
+                        req.dir.clone(),
+                        req.dest.clone(),
+                        res.name.clone(),
+                        cat,
+                    );
+                    resolved.push(json!({
+                        "from": url,
+                        "to": res.url,
+                        "kind": res.kind,
+                        "name": res.name,
+                    }));
+                    added.push(id.to_string());
+                }
+                Err(e) => errors.push(format!("{e:#}")),
+            }
         } else {
-            let id = app.add_task(&url, req.dir.clone(), req.dest.clone());
+            let id = app.add_task_named(&url, req.dir.clone(), req.dest.clone(), None, "");
             added.push(id.to_string());
         }
     }
     download::schedule(&app);
     app.save_state();
-    Json(json!({ "added": added, "errors": errors }))
+    Json(json!({ "added": added, "errors": errors, "resolved": resolved }))
 }
 
 async fn api_settings(
@@ -226,6 +320,7 @@ async fn api_task(
         "resume" => {
             task.paused.store(false, Ordering::SeqCst);
             task.cancelled.store(false, Ordering::SeqCst);
+            task.retry_at.store(0, Ordering::SeqCst);
             if matches!(status, Status::Paused | Status::Error) {
                 *task.error.lock().unwrap() = None;
                 *task.status.lock().unwrap() = Status::Queued;
@@ -234,10 +329,32 @@ async fn api_task(
         "retry" => {
             task.paused.store(false, Ordering::SeqCst);
             task.cancelled.store(false, Ordering::SeqCst);
-            if matches!(status, Status::Error) {
+            task.retry_at.store(0, Ordering::SeqCst);
+            task.retries.store(0, Ordering::SeqCst);
+            if matches!(status, Status::Error | Status::Paused) {
                 *task.error.lock().unwrap() = None;
                 task.downloaded.store(0, Ordering::SeqCst);
                 task.prev.store(0, Ordering::SeqCst);
+                *task.status.lock().unwrap() = Status::Queued;
+            }
+        }
+        "redownload" => {
+            if !task.running.load(Ordering::SeqCst) {
+                if let Some(p) = task.path.lock().unwrap().take() {
+                    let _ = std::fs::remove_file(&p);
+                }
+                if let Some(part) = task.part.lock().unwrap().take() {
+                    let _ = std::fs::remove_file(&part);
+                    let _ = std::fs::remove_file(format!("{}.json", part.to_string_lossy()));
+                }
+                task.paused.store(false, Ordering::SeqCst);
+                task.cancelled.store(false, Ordering::SeqCst);
+                task.retry_at.store(0, Ordering::SeqCst);
+                task.retries.store(0, Ordering::SeqCst);
+                task.downloaded.store(0, Ordering::SeqCst);
+                task.prev.store(0, Ordering::SeqCst);
+                *task.error.lock().unwrap() = None;
+                *task.note.lock().unwrap() = None;
                 *task.status.lock().unwrap() = Status::Queued;
             }
         }
@@ -553,6 +670,224 @@ async fn api_dest_test(Json(dest): Json<state::Destination>) -> Json<Value> {
     }
 }
 
+
+async fn api_search(
+    State(app): State<Arc<App>>,
+    Json(req): Json<Value>,
+) -> Json<Value> {
+    let query = req.get("query").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+    let category = req.get("category").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    if query.is_empty() {
+        return Json(json!({ "ok": false, "error": "query is required", "results": [] }));
+    }
+    let results = search::search(&app.http, &query, &category, 40).await;
+    Json(json!({ "ok": true, "results": results }))
+}
+
+async fn api_feeds(
+    State(app): State<Arc<App>>,
+    Json(mut data): Json<feeds::FeedsData>,
+) -> Json<Value> {
+    feeds::normalize(&mut data);
+    let old = app.feeds.lock().unwrap().clone();
+    if data.seen.is_empty() {
+        data.seen = old.seen;
+    }
+    if data.recent.is_empty() {
+        data.recent = old.recent;
+    }
+    if data.last_check == 0 {
+        data.last_check = old.last_check;
+    }
+    if data.last_status.is_empty() {
+        data.last_status = old.last_status;
+    }
+    *app.feeds.lock().unwrap() = data.clone();
+    feeds::save(&app, &data);
+    Json(json!({ "ok": true, "feeds": data }))
+}
+
+async fn api_feeds_check(State(app): State<Arc<App>>) -> Json<Value> {
+    let status = feeds::poll_feeds(&app, true).await;
+    Json(json!({ "ok": true, "status": status }))
+}
+
+#[derive(Deserialize)]
+struct WatchesReq {
+    watches: Vec<search::Watch>,
+}
+
+async fn api_watches(
+    State(app): State<Arc<App>>,
+    Json(req): Json<WatchesReq>,
+) -> Json<Value> {
+    let mut watches = req.watches;
+    search::normalize_watches(&mut watches);
+    *app.watches.lock().unwrap() = watches.clone();
+    search::save_watches(&app, &watches);
+    Json(json!({ "ok": true, "watches": watches }))
+}
+
+async fn api_watch_check(
+    State(app): State<Arc<App>>,
+    Json(req): Json<Value>,
+) -> Json<Value> {
+    let id = req.get("id").and_then(|v| v.as_str()).unwrap_or("");
+    match search::check_watch_by_id(&app, id).await {
+        Ok(status) => Json(json!({ "ok": true, "status": status })),
+        Err(e) => Json(json!({ "ok": false, "error": format!("{e:#}") })),
+    }
+}
+
+async fn api_subtitles_search(
+    State(app): State<Arc<App>>,
+    Json(req): Json<Value>,
+) -> Json<Value> {
+    let query = req.get("query").and_then(|v| v.as_str()).unwrap_or("").trim();
+    let language = req.get("language").and_then(|v| v.as_str()).unwrap_or("en");
+    let season = req.get("season").and_then(|v| v.as_u64()).filter(|v| *v > 0).map(|v| v as u32);
+    let episode = req.get("episode").and_then(|v| v.as_u64()).filter(|v| *v > 0).map(|v| v as u32);
+    match subtitles::search(&app.http, query, language, season, episode).await {
+        Ok(results) => Json(json!({ "ok": true, "results": results })),
+        Err(e) => Json(json!({ "ok": false, "error": format!("{e:#}"), "results": [] })),
+    }
+}
+
+async fn api_subtitles_download(
+    State(app): State<Arc<App>>,
+    Json(req): Json<Value>,
+) -> Json<Value> {
+    let url = req.get("url").and_then(|v| v.as_str()).unwrap_or("");
+    let name = req.get("name").and_then(|v| v.as_str()).unwrap_or("subtitle.srt");
+    let dir = req
+        .get("dir")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| app.settings.lock().unwrap().download_dir.clone());
+    match subtitles::download(&app.http, url, &dir, name).await {
+        Ok(path) => Json(json!({ "ok": true, "path": path })),
+        Err(e) => Json(json!({ "ok": false, "error": format!("{e:#}") })),
+    }
+}
+
+async fn api_verify(State(app): State<Arc<App>>) -> Json<Value> {
+    let issues = history::verify_files(&app);
+    Json(json!({ "ok": true, "issues": issues }))
+}
+
+async fn api_backup(State(app): State<Arc<App>>) -> Json<Value> {
+    let settings = app.settings.lock().unwrap().clone();
+    let history_list = app.history.lock().unwrap().clone();
+    let stats = app.stats.lock().unwrap().clone();
+    let feeds_data = app.feeds.lock().unwrap().clone();
+    let watches = app.watches.lock().unwrap().clone();
+    Json(json!({
+        "format": "harbor-backup",
+        "version": 1,
+        "app": "harbor",
+        "app_version": env!("CARGO_PKG_VERSION"),
+        "exported_at": state::now_secs(),
+        "settings": settings,
+        "history": history_list,
+        "stats": stats,
+        "feeds": feeds_data,
+        "watches": watches,
+    }))
+}
+
+async fn api_restore(State(app): State<Arc<App>>, Json(body): Json<Value>) -> Json<Value> {
+    if body.get("format").and_then(|v| v.as_str()) != Some("harbor-backup") {
+        return Json(json!({ "ok": false, "error": "not a Harbor backup file" }));
+    }
+    let Some(settings_val) = body.get("settings") else {
+        return Json(json!({ "ok": false, "error": "backup has no settings" }));
+    };
+    let new_settings: Settings = match serde_json::from_value(settings_val.clone()) {
+        Ok(s) => s,
+        Err(e) => return Json(json!({ "ok": false, "error": format!("bad settings: {e}") })),
+    };
+    {
+        let mut s = app.settings.lock().unwrap();
+        *s = new_settings;
+        std::fs::create_dir_all(&s.download_dir).ok();
+    }
+    app.save_settings();
+    if let Some(v) = body.get("history") {
+        if let Ok(list) = serde_json::from_value::<Vec<history::HistoryEntry>>(v.clone()) {
+            history::save_history(&app, &list);
+            *app.history.lock().unwrap() = list;
+        }
+    }
+    if let Some(v) = body.get("stats") {
+        if let Ok(st) = serde_json::from_value::<history::Stats>(v.clone()) {
+            history::save_stats(&app, &st);
+            *app.stats.lock().unwrap() = st;
+        }
+    }
+    if let Some(v) = body.get("feeds") {
+        if let Ok(mut f) = serde_json::from_value::<feeds::FeedsData>(v.clone()) {
+            feeds::normalize(&mut f);
+            feeds::save(&app, &f);
+            *app.feeds.lock().unwrap() = f;
+        }
+    }
+    if let Some(v) = body.get("watches") {
+        if let Ok(mut w) = serde_json::from_value::<Vec<search::Watch>>(v.clone()) {
+            search::normalize_watches(&mut w);
+            search::save_watches(&app, &w);
+            *app.watches.lock().unwrap() = w;
+        }
+    }
+    torrent::apply_limits(&app).await;
+    download::schedule(&app);
+    Json(json!({ "ok": true }))
+}
+
+async fn api_torrent_detail(
+    State(app): State<Arc<App>>,
+    AxPath(id): AxPath<String>,
+) -> Json<Value> {
+    match torrent::detail(&app, &id).await {
+        Ok(v) => Json(json!({ "ok": true, "result": v })),
+        Err(e) => Json(json!({ "ok": false, "error": format!("{e:#}") })),
+    }
+}
+
+async fn api_torrent_stream(
+    State(app): State<Arc<App>>,
+    AxPath((id, idx)): AxPath<(String, u32)>,
+    headers: HeaderMap,
+) -> Response {
+    let url = torrent::stream_url(&id, idx);
+    let mut req = app.http.get(&url);
+    if let Some(range) = headers.get(header::RANGE).and_then(|v| v.to_str().ok()) {
+        req = req.header(header::RANGE, range);
+    }
+    match req.send().await {
+        Ok(resp) => {
+            let status = StatusCode::from_u16(resp.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
+            let mut builder = Response::builder().status(status);
+            for h in [
+                header::CONTENT_TYPE,
+                header::CONTENT_LENGTH,
+                header::CONTENT_RANGE,
+                header::ACCEPT_RANGES,
+                header::CONTENT_DISPOSITION,
+            ] {
+                if let Some(v) = resp.headers().get(&h) {
+                    builder = builder.header(h, v.clone());
+                }
+            }
+            let stream = resp.bytes_stream();
+            builder
+                .body(Body::from_stream(stream))
+                .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+        }
+        Err(e) => (StatusCode::BAD_GATEWAY, format!("stream failed: {e}")).into_response(),
+    }
+}
+
 async fn ticker(app: Arc<App>) {
     let mut t = 0u64;
     loop {
@@ -564,6 +899,8 @@ async fn ticker(app: Arc<App>) {
             task.speed.store(d.saturating_sub(prev), Ordering::Relaxed);
         }
         t += 1;
+        // Pick up scheduled windows and delayed auto-retries.
+        download::schedule(&app);
         if t % 5 == 0 {
             app.save_state();
         }
@@ -593,6 +930,24 @@ async fn main() -> Result<()> {
     let port = app.settings.lock().unwrap().port;
 
     tokio::spawn(ticker(app.clone()));
+    {
+        let feed_app = app.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(Duration::from_secs(30)).await;
+                feeds::poll_due(&feed_app).await;
+            }
+        });
+    }
+    {
+        let watch_app = app.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(Duration::from_secs(45)).await;
+                search::poll_watches(&watch_app).await;
+            }
+        });
+    }
     tokio::spawn(async move {
         tokio::time::sleep(Duration::from_millis(300)).await;
         open_browser(&format!("http://127.0.0.1:{port}"));

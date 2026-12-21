@@ -176,6 +176,76 @@
   .toast.ok{border-left-color:var(--ok)}
   @keyframes in{from{transform:translateY(8px);opacity:0}to{transform:none;opacity:1}}
 
+
+  /* ---------- tabs & new panels ---------- */
+  .tabs{display:flex;gap:6px;margin:-10px 0 22px;overflow-x:auto;padding-bottom:2px}
+  .tabbtn{background:transparent;border:1px solid transparent;color:var(--muted);padding:8px 13px;border-radius:10px;
+    cursor:pointer;font-size:13px;font-weight:550;white-space:nowrap;transition:.15s;display:inline-flex;align-items:center;gap:6px}
+  .tabbtn:hover{color:var(--text);background:var(--panel)}
+  .tabbtn.active{color:var(--text);background:var(--panel);border-color:var(--line2);box-shadow:0 4px 18px rgba(0,0,0,.2)}
+  .tabbtn .badge{background:var(--panel2);border:1px solid var(--line);border-radius:999px;padding:0 6px;font-size:10px;color:var(--muted)}
+  .tabpanel[hidden]{display:none}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:14px 16px;
+    box-shadow:0 8px 28px rgba(0,0,0,.22);backdrop-filter:blur(8px)}
+  .searchrow{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;align-items:center}
+  .searchrow input,.searchrow select{background:var(--panel2);border:1px solid var(--line);color:var(--text);
+    border-radius:10px;padding:9px 11px;font-size:13px;outline:0;min-width:0}
+  .searchrow input:focus,.searchrow select:focus,.formgrid input:focus,.formgrid select:focus{border-color:var(--accent)}
+  .searchrow input.grow{flex:1;min-width:170px}
+  .results{display:flex;flex-direction:column;gap:8px}
+  .res{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 13px}
+  .res .rname{font-weight:600;font-size:13px;overflow-wrap:anywhere}
+  .res .rmeta{display:flex;gap:10px;flex-wrap:wrap;color:var(--muted);font-size:11.5px;font-family:var(--mono);
+    margin-top:5px;align-items:center}
+  .res .rmeta .prov{color:var(--accent)}
+  .res .rmeta .racts{margin-left:auto;display:flex;gap:6px}
+  .smallbtn{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:8px;
+    padding:5px 10px;font-size:11.5px;cursor:pointer;white-space:nowrap;transition:.15s}
+  .smallbtn:hover{border-color:var(--accent);color:var(--accent)}
+  .smallbtn.danger:hover{border-color:var(--err);color:var(--err)}
+  .smallbtn.primary{background:linear-gradient(135deg,var(--accent),var(--accent2));border:0;color:#04121a;font-weight:650}
+  .smallbtn.primary:hover{color:#04121a;filter:brightness(1.08)}
+  .formgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+  .formgrid input,.formgrid select{background:var(--panel2);border:1px solid var(--line);color:var(--text);
+    border-radius:9px;padding:8px 10px;font-size:12.5px;outline:0;min-width:0}
+  .inline{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--muted);white-space:nowrap}
+  .inline input[type=checkbox]{accent-color:var(--accent);width:15px;height:15px}
+  .rulebox,.feedbox{background:var(--panel2);border:1px solid var(--line);border-radius:11px;padding:10px;margin-bottom:8px}
+  .rulebox .formgrid,.feedbox .formgrid{margin-top:4px}
+  .rowhead{display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap}
+  .rowhead b{font-size:13px}
+  .statusline{font-size:12px;color:var(--muted);font-family:var(--mono);margin:6px 0;overflow-wrap:anywhere}
+  .tbl{width:100%;border-collapse:collapse;font-size:12px;min-width:520px}
+  .tbl th{text-align:left;color:var(--faint);font-weight:600;font-size:10.5px;text-transform:uppercase;
+    letter-spacing:.08em;padding:6px 8px;border-bottom:1px solid var(--line)}
+  .tbl td{padding:7px 8px;border-bottom:1px solid var(--line);color:var(--muted);vertical-align:top}
+  .tbl td.name{color:var(--text);max-width:320px;overflow-wrap:anywhere}
+  .statgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:14px}
+  .stat{background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:12px 14px}
+  .stat .v{font-size:19px;font-weight:700;font-variant-numeric:tabular-nums}
+  .stat .l{font-size:10.5px;color:var(--faint);text-transform:uppercase;letter-spacing:.08em;margin-top:3px}
+  .bars{display:flex;align-items:flex-end;gap:5px;height:104px;padding:8px 6px 4px;background:var(--panel);
+    border:1px solid var(--line);border-radius:13px;margin-bottom:14px}
+  .barcol{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px;height:100%;min-width:0}
+  .barcol .cb{width:100%;max-width:26px;background:linear-gradient(180deg,var(--accent),var(--accent2));
+    border-radius:4px 4px 0 0;min-height:2px}
+  .barcol .cl{font-size:9px;color:var(--faint);font-family:var(--mono)}
+  .catrow{display:flex;justify-content:space-between;font-size:12px;padding:4px 0;border-bottom:1px solid var(--line);color:var(--muted)}
+  .catrow b{color:var(--text)}
+  .sectiontitle{font-size:11.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.12em;margin:16px 2px 8px;font-weight:650}
+  .note.warn{color:var(--warn)}
+  .chip.cat{color:var(--muted)}
+  .ibtn.playfile{width:22px;height:22px}
+  video{width:100%;max-height:70vh;background:#000;border-radius:10px;display:block}
+  html[data-theme="light"]{--bg:#f4f6fb;--panel:rgba(255,255,255,.88);--panel-solid:#fff;--panel2:#eef2f9;
+    --text:#0e1726;--muted:#556176;--faint:#7c879a;--line:rgba(10,20,40,.09);--line2:rgba(10,20,40,.16);
+    --ok:#0d9f6e;--err:#d9304e;--warn:#a86b00}
+  html[data-theme="light"] body{background:
+    radial-gradient(1100px 520px at 12% -12%, rgba(60,200,240,.14), transparent 62%),
+    radial-gradient(900px 520px at 100% -4%, rgba(123,97,255,.12), transparent 58%),var(--bg)}
+  html[data-theme="light"] .card,html[data-theme="light"] .panel{box-shadow:0 8px 24px rgba(20,30,60,.08)}
+  html[data-theme="light"] .addbar{box-shadow:0 10px 30px rgba(20,30,60,.1)}
+
   @media (max-width:620px){
     #app{padding:18px 12px 60px}
     header{gap:8px;margin-bottom:14px}
@@ -217,6 +287,7 @@
     </span>
     <input id="urlInput" placeholder="Paste a URL or magnet link…" autocomplete="off"/>
     <select id="destSelect" class="select" title="Where to put the finished file"></select>
+    <select id="dirSelect" class="select" title="Save to folder"></select>
     <label class="filebtn" title="Add a .torrent file">
       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
       .torrent
@@ -225,6 +296,16 @@
     <button class="btn" id="addBtn">Add</button>
   </div>
 
+  <nav class="tabs" id="tabs">
+    <button class="tabbtn active" data-tab="downloads">Downloads</button>
+    <button class="tabbtn" data-tab="search">Search</button>
+    <button class="tabbtn" data-tab="feeds">Feeds <span class="badge" id="feedBadge"></span></button>
+    <button class="tabbtn" data-tab="watches">Watches <span class="badge" id="watchBadge"></span></button>
+    <button class="tabbtn" data-tab="subtitles">Subtitles</button>
+    <button class="tabbtn" data-tab="stats">Stats &amp; Data</button>
+  </nav>
+
+  <div class="tabpanel" id="tab-downloads">
   <section>
     <h2>Downloads <span class="count" id="taskCount">0</span></h2>
     <div id="taskList" class="list"></div>
@@ -234,6 +315,122 @@
     <h2>Torrents <span class="count" id="torrentCount">0</span></h2>
     <div id="torrentList" class="list"></div>
   </section>
+  </div>
+
+  <div class="tabpanel" id="tab-search" hidden>
+    <div class="panel">
+      <div class="searchrow">
+        <input id="searchQuery" class="grow" placeholder="Search torrents (Knaben, TPB, Torrents-CSV, YTS)…" autocomplete="off"/>
+        <select id="searchCat"><option value="">All categories</option>
+<option value="movies">Movies</option><option value="tv">TV</option><option value="anime">Anime</option>
+<option value="music">Music</option><option value="apps">Apps</option><option value="games">Games</option>
+<option value="books">Books</option><option value="other">Other</option></select>
+        <button class="btn" id="searchBtn">Search</button>
+      </div>
+      <div class="searchrow">
+        <input id="watchRes" placeholder="Resolution (e.g. 1080p)"/>
+        <input id="watchMust" placeholder="Must contain words"/>
+        <input id="watchExclude" placeholder="Exclude words"/>
+        <select id="watchInterval"><option value="60">Every 1 hour</option><option value="360">Every 6 hours</option><option value="1440">Every 24 hours</option></select>
+        <button class="smallbtn" id="makeWatchBtn" title="Save this search as a watch">＋ Create watch</button>
+      </div>
+      <div class="statusline" id="searchStatus"></div>
+      <div id="searchResults" class="results"></div>
+    </div>
+  </div>
+
+  <div class="tabpanel" id="tab-feeds" hidden>
+    <div class="panel">
+      <div class="rowhead"><b>RSS / Atom feeds</b><span class="spacer"></span>
+        <label class="inline"><input type="checkbox" id="feedsEnabled"/> Auto-poll</label>
+        <input id="feedsInterval" type="number" min="1" style="width:76px;background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:9px;padding:6px 8px"/>
+        <span class="inline">min</span>
+      </div>
+      <div id="feedsList"></div>
+      <div class="searchrow" style="margin-top:6px">
+        <input id="newFeedName" placeholder="Feed name (optional)"/>
+        <input id="newFeedUrl" class="grow" placeholder="https://example.com/rss.xml"/>
+        <button class="smallbtn" id="addFeedBtn">＋ Feed</button>
+      </div>
+      <div class="sectiontitle">Rules</div>
+      <div id="rulesList"></div>
+      <div class="searchrow" style="margin-top:6px">
+        <input id="newRuleName" placeholder="Rule name"/>
+        <input id="newRuleInclude" class="grow" placeholder="Must include (words, or /regex/)"/>
+        <button class="smallbtn" id="addRuleBtn">＋ Rule</button>
+      </div>
+      <div class="statusline" id="feedsStatus"></div>
+      <div class="searchrow" style="margin-bottom:8px">
+        <button class="smallbtn primary" id="saveFeedsBtn">Save feeds</button>
+        <button class="smallbtn" id="checkFeedsBtn">Check now</button>
+      </div>
+      <div class="sectiontitle">Recent matches</div>
+      <div id="feedsRecent" class="results"></div>
+    </div>
+  </div>
+
+  <div class="tabpanel" id="tab-watches" hidden>
+    <div class="panel">
+      <div class="formgrid">
+        <input id="nwQuery" placeholder="Search query"/>
+        <select id="nwCat"><option value="">All categories</option>
+<option value="movies">Movies</option><option value="tv">TV</option><option value="anime">Anime</option>
+<option value="music">Music</option><option value="apps">Apps</option><option value="games">Games</option>
+<option value="books">Books</option><option value="other">Other</option></select>
+        <input id="nwRes" placeholder="Resolution (optional)"/>
+        <input id="nwMust" placeholder="Must contain (optional)"/>
+        <input id="nwExclude" placeholder="Exclude words (optional)"/>
+        <select id="nwInterval"><option value="60">Every 1 hour</option><option value="360">Every 6 hours</option><option value="1440">Every 24 hours</option></select>
+        <select id="nwDest"></select>
+      </div>
+      <div class="searchrow" style="margin-top:10px;margin-bottom:4px"><button class="smallbtn primary" id="addWatchBtn">＋ Add watch</button></div>
+      <div class="statusline">First check records current results silently; later checks add unseen matches automatically.</div>
+      <div id="watchesList" class="results"></div>
+    </div>
+  </div>
+
+  <div class="tabpanel" id="tab-subtitles" hidden>
+    <div class="panel">
+      <div class="searchrow">
+        <input id="subQuery" class="grow" placeholder="Movie or show name (e.g. Inception)"/>
+        <select id="subLang"><option value="en">English</option><option value="es">Spanish</option><option value="fr">French</option>
+<option value="de">German</option><option value="it">Italian</option><option value="pt">Portuguese</option>
+<option value="pt-BR">Portuguese (BR)</option><option value="ru">Russian</option><option value="ja">Japanese</option>
+<option value="ko">Korean</option><option value="zh-CN">Chinese (Simplified)</option><option value="ar">Arabic</option>
+<option value="nl">Dutch</option><option value="pl">Polish</option><option value="tr">Turkish</option>
+<option value="hi">Hindi</option><option value="sv">Swedish</option><option value="uk">Ukrainian</option></select>
+        <input id="subSeason" type="number" min="1" placeholder="Season" style="width:86px"/>
+        <input id="subEpisode" type="number" min="1" placeholder="Episode" style="width:86px"/>
+        <button class="btn" id="subSearchBtn">Search</button>
+      </div>
+      <div class="searchrow">
+        <input id="subDir" class="grow" placeholder="Save subtitles to folder"/>
+      </div>
+      <div class="statusline" id="subStatus">Subtitles from OpenSubtitles (anonymous).</div>
+      <div id="subResults" class="results"></div>
+    </div>
+  </div>
+
+  <div class="tabpanel" id="tab-stats" hidden>
+    <div class="statgrid" id="statCards"></div>
+    <div class="sectiontitle">Last 14 days</div>
+    <div class="bars" id="statBars"></div>
+    <div class="sectiontitle">By category</div>
+    <div class="panel" id="statCats" style="margin-bottom:12px"></div>
+    <div class="panel" style="margin-bottom:12px">
+      <div class="rowhead"><b>File health</b><span class="spacer"></span><button class="smallbtn" id="verifyBtn">Verify finished files</button></div>
+      <div id="verifyOut" class="statusline"></div>
+    </div>
+    <div class="panel" style="margin-bottom:12px">
+      <div class="rowhead"><b>Backup &amp; restore</b><span class="spacer"></span>
+        <button class="smallbtn" id="backupBtn">Export backup</button>
+        <label class="filebtn" style="padding:5px 10px;font-size:11.5px">Restore backup<input id="restoreFile" type="file" accept=".json,application/json" hidden/></label>
+      </div>
+      <div class="statusline">Includes settings, feeds, watches, history and stats (not in-progress tasks).</div>
+    </div>
+    <div class="sectiontitle">History</div>
+    <div class="panel" style="overflow-x:auto"><table class="tbl" id="historyTable"></table></div>
+  </div>
 </div>
 
 <div id="drop"><div class="dash">Drop .torrent files to add them</div></div>
@@ -261,6 +458,45 @@
         <div class="field"><label>Torrent upload limit (bytes/s, blank = none)</label>
           <input name="torrent_up_bps" type="number" min="0" placeholder="unlimited"/></div>
       </div>
+      <div class="field"><label>HTTP speed limit (bytes/s, blank = unlimited)</label>
+        <input name="http_limit_bps" type="number" min="0" placeholder="unlimited"/></div>
+      <div class="grid2">
+        <div class="field"><label>Transfer schedule</label>
+          <label class="inline"><input type="checkbox" name="schedule_enabled"/> Only start downloads in window</label>
+          <div style="display:flex;gap:8px;margin-top:4px">
+            <input name="schedule_start" type="time" style="flex:1;background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:9px;padding:8px;min-width:0"/>
+            <input name="schedule_end" type="time" style="flex:1;background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:9px;padding:8px;min-width:0"/>
+          </div>
+        </div>
+        <div class="field"><label>Auto-retry on error</label>
+          <label class="inline"><input type="checkbox" name="auto_retry"/> Retry failed downloads with backoff</label>
+          <div style="display:flex;gap:8px;margin-top:4px;align-items:center">
+            <span class="inline">Max attempts</span>
+            <input name="auto_retry_max" type="number" min="1" max="20" style="flex:1;background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:9px;padding:8px;min-width:0"/>
+          </div>
+        </div>
+      </div>
+      <div class="field"><label>Auto-sort into type folders</label>
+        <label class="inline"><input type="checkbox" name="sort_enabled"/> Sort downloads into folders under the download directory</label>
+        <div class="formgrid" id="sortRows" style="margin-top:4px">
+          <input data-sort-cat="videos" placeholder="Videos"/><input data-sort-cat="music" placeholder="Music"/>
+          <input data-sort-cat="documents" placeholder="Documents"/><input data-sort-cat="archives" placeholder="Archives"/>
+          <input data-sort-cat="apps" placeholder="Apps"/><input data-sort-cat="images" placeholder="Images"/>
+          <input data-sort-cat="other" placeholder="Other"/>
+        </div>
+      </div>
+      <div class="field"><label>Saved folders (quick choices in add bar)</label>
+        <div id="folderRows"></div>
+        <button type="button" class="btn ghost" id="addFolder">＋ Add folder</button>
+      </div>
+      <div class="grid2">
+        <div class="field"><label>Theme</label>
+          <select name="theme" style="background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:10px;padding:9px;outline:0">
+            <option value="dark">Dark</option><option value="light">Light</option>
+          </select></div>
+        <div class="field"><label>Accent color</label>
+          <input name="accent" type="color" style="height:38px;padding:2px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;cursor:pointer"/></div>
+      </div>
       <div class="field"><label>Destinations</label>
         <div id="destRows"></div>
         <button type="button" class="btn ghost" id="addDest">＋ Add destination</button>
@@ -274,6 +510,15 @@
       <button class="btn" id="saveSettings" value="save">Save</button>
     </div>
   </form>
+</dialog>
+
+<dialog id="videoDialog">
+  <div class="dlg-head"><h3 id="videoTitle">Play</h3><span class="spacer"></span><button class="iconbtn" id="videoClose">✕</button></div>
+  <div class="dlg-body" style="padding:14px"><video id="videoPlayer" controls playsinline></video><div class="statusline" id="videoHint"></div></div>
+</dialog>
+<dialog id="torrentDetailDialog">
+  <div class="dlg-head"><h3>Torrent details</h3><span class="spacer"></span><button class="iconbtn" id="tdClose">✕</button></div>
+  <div class="dlg-body"><pre id="tdBody" style="white-space:pre-wrap;word-break:break-word;font-size:11px;font-family:var(--mono);margin:0"></pre></div>
 </dialog>
 
 <script>
@@ -290,7 +535,12 @@ const icons = {
   reveal: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg>',
   delFile: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6l1 2h3v2H5V5h3l1-2zM6 9h12l-1 11a2 2 0 0 1-2 1.8H9A2 2 0 0 1 7 19L6 9zM10.5 12.5l3 3m0-3l-3 3"/></svg>',
   forget: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M6 6l12 12"/></svg>',
+  info: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>',
 };
+
+function isPlayable(name) {
+  return /\.(mp4|webm|mkv|mov|m4v|avi|ts|mpg|mpeg|ogv|mp3|flac|m4a|wav|ogg|opus|aac)$/i.test(name || "");
+}
 
 async function api(path, body) {
   const r = await fetch(path, body === undefined ? {} : {
@@ -365,7 +615,7 @@ function taskCard(t) {
 
   let note = "";
   if (t.error) note = `<div class="note err">${icons.warn}${esc(t.error)}</div>`;
-  else if (t.note) note = `<div class="note ok">${icons.check}${esc(t.note)}</div>`;
+  else if (t.note) note = `<div class="note ${t.status === "queued" && t.retries > 0 ? "warn" : "ok"}">${icons.check}${esc(t.note)}</div>`;
 
   return `<div class="card ${t.status === "done" ? "finished" : ""}">
     <div class="row">
@@ -378,6 +628,7 @@ function taskCard(t) {
     ${showTx ? `<div class="xfer"><span>TX</span><div class="bar" title="Transfer to ${esc(destCfg.host)}:${esc(destCfg.path)}/"><div class="fill tx" style="width:${txPct}%"></div></div></div>` : ""}
     <div class="meta">
       <span>${size}</span>
+      ${t.category ? `<span class="chip cat" title="Auto-sort category">${esc(t.category)}</span>` : ""}
       ${speed ? `<b>${speed}</b>` : ""}
       ${eta ? `<span>${eta}</span>` : ""}
       ${showTx ? `<span title="Transferred">TX ${fmtBytes(t.transfer_done || 0)}${txTotal ? " / " + fmtBytes(txTotal) : ""}</span>` : ""}
@@ -412,6 +663,12 @@ function torrentCard(t) {
   const chipTxt = transferring ? "transferring" : finished ? "seeding" : (t.state || "live");
   const chipCls = paused ? "paused" : transferring ? "transferring" : finished ? "done" : "downloading";
 
+  const files = Array.isArray(t.files) ? t.files : [];
+  const playable = files.map((f, i) => ({ f, i })).filter(x => isPlayable((x.f.components || []).join("/") || x.f.name || "") && !(x.f.attributes && x.f.attributes.padding));
+  const firstPlay = playable[0];
+  const firstPlayName = firstPlay ? ((firstPlay.f.components || []).join("/") || firstPlay.f.name || "video") : "";
+  const playAct = firstPlay ? `<button class="ibtn" data-play-tid="${t.id}" data-play-idx="${firstPlay.i}" data-play-name="${esc(firstPlayName)}" title="Play while downloading">${icons.play}</button>` : "";
+
   const destCfg = t.dest ? (state?.settings?.destinations || []).find(d => d.name === t.dest) : null;
   const whereRaw = `${t.output_folder || ""}${t.dest ? ` · then → ${destCfg ? `${destCfg.host}:${destCfg.path}/` : t.dest}` : ""}`;
   const whereTitle = `${t.output_folder || ""}${destCfg ? ` → ${destCfg.host}:${destCfg.path}/` : ""}`;
@@ -423,12 +680,13 @@ function torrentCard(t) {
 
   const stopTitle = paused ? (finished ? "Resume seeding" : "Resume") : finished ? "Stop seeding" : "Stop";
   const acts = `
+        ${playAct}
         <button class="ibtn" data-tid="${t.id}" data-tact="${paused ? "resume" : "pause"}" title="${stopTitle}">${paused ? icons.play : icons.pause}</button>
+        <button class="ibtn" data-tdetail="${t.id}" title="Torrent details & peers">${icons.info}</button>
         <button class="ibtn" data-reveal="torrent:${t.id}" title="Show files">${icons.reveal}</button>
         <button class="ibtn" data-tid="${t.id}" data-tact="forget" title="Remove torrent (keep files)">${icons.forget}</button>
         <button class="ibtn danger" data-tid="${t.id}" data-tact="delete" title="Delete torrent & files">${icons.trash}</button>`;
 
-  const files = Array.isArray(t.files) ? t.files : [];
   const fileRows = files.map((f, i) => {
     const fp = Array.isArray(t.file_progress) ? (t.file_progress[i] || 0) : 0;
     const fname = (f.components || []).join("/") || f.name || `file ${i}`;
@@ -436,7 +694,8 @@ function torrentCard(t) {
     const inc = f.included !== false;
     const pct = f.length ? Math.min(100, fp / f.length * 100) : 0;
     const cb = isPad ? "" : `<input type="checkbox" class="onlyfile" data-tid="${t.id}" data-fidx="${i}" ${inc ? "checked" : ""} ${finished ? "disabled" : ""} title="Download this file"/>`;
-    return `<div class="frow">${cb}<span class="fname" title="${esc(fname)}">${esc(fname)}${isPad ? " (padding)" : ""}</span><span class="fsize">${fmtBytes(fp)} / ${fmtBytes(f.length || 0)}${f.length ? ` · ${Math.round(pct)}%` : ""}</span></div>`;
+    const playBtn = !isPad && isPlayable(fname) ? `<button class="ibtn playfile" data-play-tid="${t.id}" data-play-idx="${i}" data-play-name="${esc(fname)}" title="Play while downloading">${icons.play}</button>` : "";
+    return `<div class="frow">${cb}${playBtn}<span class="fname" title="${esc(fname)}">${esc(fname)}${isPad ? " (padding)" : ""}</span><span class="fsize">${fmtBytes(fp)} / ${fmtBytes(f.length || 0)}${f.length ? ` · ${Math.round(pct)}%` : ""}</span></div>`;
   }).join("");
   const filesHtml = files.length > 1 ? `<details class="files"><summary>${files.length} files</summary>${fileRows}</details>` : "";
 
@@ -469,11 +728,28 @@ function destOptions(selected) {
     `<option value="${esc(d.name)}" ${d.name === selected ? "selected" : ""}>${esc(d.name)} → ${esc(d.host)}</option>`).join("");
 }
 
+function renderDirSelect() {
+  const sel = $("#dirSelect");
+  if (!sel) return;
+  const s = state?.settings || {};
+  const cur = sel.value;
+  const saved = s.saved_folders || [];
+  sel.innerHTML = `<option value="">${s.sort_enabled ? "Auto (sorted)" : "Auto (download dir)"}</option>` + saved.map((f, i) =>
+    `<option value="${i}">${esc(f.name || "Folder")} → ${esc(f.dir)}</option>`).join("");
+  if (cur !== "" && [...sel.options].some(o => o.value === cur)) sel.value = cur;
+}
+function selectedDir() {
+  const v = $("#dirSelect")?.value || "";
+  const saved = state?.settings?.saved_folders || [];
+  return v !== "" && saved[Number(v)] ? saved[Number(v)].dir : null;
+}
+
 function render() {
   if (!state) return;
   $("#gspeed").textContent = fmtBytes(state.globalSpeed) + "/s";
   $("#gactive").textContent = state.active;
   $("#gdot").className = "dot" + (state.active ? "" : " idle");
+  applyTheme();
 
   const tasks = [...(state.tasks || [])].sort((a, b) => {
     const rank = s => ({downloading: 0, transferring: 1, queued: 2, paused: 3, error: 4, done: 5}[s] ?? 6);
@@ -491,6 +767,12 @@ function render() {
 
   const cur = $("#destSelect").value;
   $("#destSelect").innerHTML = destOptions(cur || state.settings.default_dest || "");
+  renderDirSelect();
+  const feeds = state.feeds || {};
+  const watches = state.watches || [];
+  $("#feedBadge").textContent = (feeds.feeds || []).length || "";
+  $("#watchBadge").textContent = watches.length || "";
+  renderActivePanel();
 }
 
 document.addEventListener("click", async e => {
@@ -541,10 +823,19 @@ async function addInput() {
   if (!raw) return;
   const urls = raw.split(/[\s\n]+/).filter(Boolean);
   const dest = $("#destSelect").value || null;
-  const r = await api("/api/add", { urls, dest });
+  const dir = selectedDir();
+  let r = await api("/api/add", { urls, dest, dir });
+  if (r && r.duplicates && r.duplicates.length) {
+    const ok = confirm(`Already in Harbor or history:\n${r.duplicates.join("\n")}\n\nAdd again anyway?`);
+    if (!ok) return;
+    r = await api("/api/add", { urls, dest, dir, force: true });
+  }
   $("#urlInput").value = "";
   if (r && r.errors && r.errors.length) r.errors.forEach(e => toast(e, "err"));
-  else toast(urls.length === 1 ? "Added" : `Added ${urls.length} links`, "ok");
+  else if (r && r.added && r.added.length) {
+    if (r.resolved && r.resolved.length) r.resolved.forEach(x => toast(`${x.kind} link resolved`, "ok"));
+    toast(urls.length === 1 ? "Added" : `Added ${urls.length} links`, "ok");
+  }
   refresh();
 }
 $("#addBtn").onclick = addInput;
@@ -594,6 +885,10 @@ $("#settingsBtn").onclick = () => {
   }
   renderDestRows(s.destinations || []);
   $("#defaultDestSel").innerHTML = destOptions(s.default_dest || "");
+  document.querySelectorAll("#sortRows [data-sort-cat]").forEach(inp => {
+    inp.value = (s.sort_folders || {})[inp.dataset.sortCat] || "";
+  });
+  renderFolderRows(s.saved_folders || []);
   $("#settingsDialog").showModal();
 };
 
@@ -641,13 +936,25 @@ $("#settingsForm").addEventListener("submit", async e => {
     e.preventDefault();
     const f = $("#settingsForm");
     const s = {};
+    const optionalNums = new Set(["torrent_down_bps", "torrent_up_bps", "http_limit_bps"]);
     for (const el of f.elements) {
       if (!el.name) continue;
       if (el.type === "checkbox") s[el.name] = el.checked;
-      else if ((el.name === "torrent_down_bps" || el.name === "torrent_up_bps") && !el.value) s[el.name] = null;
+      else if (optionalNums.has(el.name)) s[el.name] = el.value === "" ? null : Number(el.value);
+      else if (el.name === "auto_retry_max") s[el.name] = el.value === "" ? 3 : Math.max(1, Math.min(20, Number(el.value)));
       else if (el.type === "number") s[el.name] = Number(el.value);
       else s[el.name] = el.value;
     }
+    s.sort_folders = {};
+    document.querySelectorAll("#sortRows [data-sort-cat]").forEach(inp => {
+      const v = inp.value.trim();
+      if (v) s.sort_folders[inp.dataset.sortCat] = v;
+    });
+    s.saved_folders = [...document.querySelectorAll("#folderRows .folderrow")].map(row => {
+      const o = {};
+      row.querySelectorAll("[data-fk]").forEach(i => o[i.dataset.fk] = i.value.trim());
+      return o;
+    }).filter(x => x.name && x.dir);
     s.destinations = [...document.querySelectorAll("#destRows .destrow")].map(row => {
       const o = {};
       row.querySelectorAll("[data-k]").forEach(i => o[i.dataset.k] = i.value.trim());
@@ -656,10 +963,546 @@ $("#settingsForm").addEventListener("submit", async e => {
     s.default_dest = $("#defaultDestSel").value;
     const r = await api("/api/settings", s);
     $("#settingsDialog").close();
+    if (r && r.ok) { $("#dirSelect").value = ""; }
     toast(r && r.ok ? "Settings saved" : "Could not save settings", r && r.ok ? "ok" : "err");
     refresh();
   }
 });
+
+function folderRow(d = {name: "", dir: ""}) {
+  const div = document.createElement("div");
+  div.className = "destrow folderrow";
+  div.innerHTML = `
+    <input data-fk="name" placeholder="Folder name" value="${esc(d.name)}"/>
+    <input data-fk="dir" placeholder="/path/to/folder" value="${esc(d.dir)}"/>
+    <div class="rowbtns"><button type="button" class="btn ghost" data-del>Remove</button></div>`;
+  return div;
+}
+function renderFolderRows(list) {
+  $("#folderRows").innerHTML = "";
+  (list || []).forEach(d => $("#folderRows").appendChild(folderRow(d)));
+}
+$("#addFolder").onclick = () => $("#folderRows").appendChild(folderRow());
+$("#folderRows").addEventListener("click", e => {
+  if (!e.target.matches("[data-del]")) return;
+  const row = e.target.closest(".folderrow");
+  if (row) row.remove();
+});
+
+
+/* ================= Maglev feature pack UI ================= */
+let activeTab = "downloads";
+try { activeTab = localStorage.getItem("harborTab") || "downloads"; } catch (e) {}
+let searchResultsData = [];
+let subResultsData = [];
+let feedsDraft = null;
+let feedFormDirty = true;
+let subDirInit = false;
+
+function applyTheme() {
+  const s = state?.settings || {};
+  const root = document.documentElement;
+  root.dataset.theme = s.theme === "light" ? "light" : "dark";
+  if (s.accent) root.style.setProperty("--accent", s.accent);
+}
+function fmtTime(ts) { return ts ? new Date(ts * 1000).toLocaleString() : "never"; }
+
+function switchTab(tab) {
+  if (!document.getElementById("tab-" + tab)) tab = "downloads";
+  activeTab = tab;
+  try { localStorage.setItem("harborTab", tab); } catch (e) {}
+  document.querySelectorAll(".tabbtn").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
+  document.querySelectorAll(".tabpanel").forEach(p => { p.hidden = p.id !== "tab-" + tab; });
+  renderActivePanel(true);
+}
+
+function renderActivePanel(force) {
+  if (!state) return;
+  if (activeTab === "feeds") {
+    if (!feedsDraft) { feedsDraft = cloneFeeds(); feedFormDirty = true; }
+    renderFeedsForm(force);
+  } else if (activeTab === "watches") {
+    renderWatchesPanel();
+  } else if (activeTab === "stats") {
+    renderStatsPanel();
+  } else if (activeTab === "subtitles") {
+    if (!subDirInit) {
+      $("#subDir").value = state.settings?.download_dir || "";
+      subDirInit = true;
+    }
+  }
+}
+
+/* ---------- Search & watches ---------- */
+async function doSearch() {
+  const query = $("#searchQuery").value.trim();
+  if (!query) return;
+  $("#searchStatus").textContent = "Searching Knaben, TPB, Torrents-CSV, YTS…";
+  const r = await api("/api/search", { query, category: $("#searchCat").value });
+  if (!r || r.ok === false) {
+    $("#searchStatus").textContent = r?.error || "Search failed";
+    searchResultsData = [];
+    renderSearchResults();
+    return;
+  }
+  searchResultsData = r.results || [];
+  $("#searchStatus").textContent = `${searchResultsData.length} result(s) for “${query}”`;
+  renderSearchResults();
+}
+function renderSearchResults() {
+  $("#searchResults").innerHTML = searchResultsData.length ? searchResultsData.map((r, i) => `
+    <div class="res">
+      <div class="rname">${esc(r.name)}</div>
+      <div class="rmeta">
+        <span class="prov">${esc(r.provider)}</span>
+        <span>${r.size_bytes ? fmtBytes(r.size_bytes) : "?"}</span>
+        <span>↑ ${r.seeders} · ↓ ${r.leechers}</span>
+        <span class="chip cat">${esc(r.category || "other")}</span>
+        ${r.published ? `<span>${new Date(r.published * 1000).toLocaleDateString()}</span>` : ""}
+        <span class="racts"><button class="smallbtn primary" data-add-magnet="${i}">Add</button></span>
+      </div>
+    </div>`).join("") : `<div class="empty" style="padding:22px">No results.</div>`;
+}
+
+async function saveWatchList(list, okMsg) {
+  const r = await api("/api/watches", { watches: list });
+  if (r && r.ok) {
+    if (okMsg) toast(okMsg, "ok");
+    await refresh();
+  } else {
+    toast(r?.error || "Could not save watches", "err");
+  }
+}
+async function addWatchFromSearch() {
+  const query = $("#searchQuery").value.trim();
+  if (!query) { toast("Enter a search query first", "err"); return; }
+  const w = {
+    query,
+    category: $("#searchCat").value,
+    resolution: $("#watchRes").value.trim(),
+    must_contain: $("#watchMust").value.trim(),
+    exclude: $("#watchExclude").value.trim(),
+    interval_mins: Number($("#watchInterval").value) || 60,
+    dest: $("#destSelect").value || null,
+  };
+  await saveWatchList([...(state?.watches || []), w], "Watch created — first check baselines results");
+  switchTab("watches");
+}
+function renderWatchesPanel() {
+  const watches = state?.watches || [];
+  const destSel = $("#nwDest");
+  if (destSel) {
+    const cur = destSel.value;
+    destSel.innerHTML = `<option value="">Default destination</option>` + (state?.settings?.destinations || []).map(d =>
+      `<option value="${esc(d.name)}" ${d.name === cur ? "selected" : ""}>${esc(d.name)}</option>`).join("");
+  }
+  $("#watchesList").innerHTML = watches.length ? watches.map(w => `
+    <div class="res">
+      <div class="rname">${esc(w.query)}</div>
+      <div class="rmeta">
+        ${w.category ? `<span class="chip cat">${esc(w.category)}</span>` : ""}
+        ${w.resolution ? `<span>${esc(w.resolution)}</span>` : ""}
+        ${w.must_contain ? `<span>must: ${esc(w.must_contain)}</span>` : ""}
+        ${w.exclude ? `<span>not: ${esc(w.exclude)}</span>` : ""}
+        <span>${w.interval_mins >= 1440 ? (w.interval_mins / 1440) + "d" : w.interval_mins >= 60 ? (w.interval_mins / 60) + "h" : w.interval_mins + "m"}</span>
+        <span>checked ${fmtTime(w.last_checked)}</span>
+        ${w.last_status ? `<span title="Last status">· ${esc(w.last_status)}</span>` : ""}
+        <span class="racts">
+          <button class="smallbtn" data-wcheck="${esc(w.id)}">Check now</button>
+          <button class="smallbtn danger" data-wdel="${esc(w.id)}">Remove</button>
+        </span>
+      </div>
+    </div>`).join("") : `<div class="empty" style="padding:22px">No watched searches yet. Run a search and click “Create watch”.</div>`;
+}
+
+/* ---------- Feeds ---------- */
+function cloneFeeds() {
+  return JSON.parse(JSON.stringify(state?.feeds || { enabled: false, interval_mins: 60, feeds: [], rules: [], last_status: "", recent: [] }));
+}
+function ensureFeedsDraft() {
+  if (!feedsDraft) { feedsDraft = cloneFeeds(); feedFormDirty = true; }
+}
+function renderFeedsForm(force) {
+  if (!state) return;
+  ensureFeedsDraft();
+  if (feedFormDirty || force) {
+    const d = feedsDraft;
+    $("#feedsEnabled").checked = !!d.enabled;
+    $("#feedsInterval").value = d.interval_mins || 60;
+    $("#feedsList").innerHTML = (d.feeds || []).map((f, i) => `
+      <div class="feedbox" data-fi="${i}">
+        <div class="formgrid">
+          <input data-fk="name" placeholder="Name" value="${esc(f.name || "")}"/>
+          <input data-fk="url" placeholder="https://example.com/feed.xml" value="${esc(f.url || "")}" style="grid-column:span 2"/>
+          <button type="button" class="smallbtn danger" data-feed-del="${i}" style="align-self:end">Remove</button>
+        </div>
+      </div>`).join("") || `<div class="statusline">No feeds yet.</div>`;
+    const dests = state?.settings?.destinations || [];
+    $("#rulesList").innerHTML = (d.rules || []).map((r, i) => `
+      <div class="rulebox" data-ri="${i}">
+        <div class="rowhead"><b>${esc(r.name || "Rule")}</b><span class="spacer"></span>
+          <label class="inline"><input type="checkbox" data-rk="auto" ${r.auto !== false ? "checked" : ""}/> Auto-download</label>
+          <button type="button" class="smallbtn danger" data-rule-del="${i}">Remove</button></div>
+        <div class="formgrid">
+          <input data-rk="name" placeholder="Rule name" value="${esc(r.name || "")}"/>
+          <input data-rk="include" placeholder="Must include (words or /regex/)" value="${esc(r.include || "")}"/>
+          <input data-rk="exclude" placeholder="Exclude words" value="${esc(r.exclude || "")}"/>
+          <select data-rk="episodes">
+            <option value="new_only" ${r.episodes !== "all" ? "selected" : ""}>New episodes only</option>
+            <option value="all" ${r.episodes === "all" ? "selected" : ""}>All releases</option>
+          </select>
+          <select data-rk="dest">
+            <option value="">Default destination</option>
+            ${dests.map(x => `<option value="${esc(x.name)}" ${r.dest === x.name ? "selected" : ""}>${esc(x.name)}</option>`).join("")}
+          </select>
+        </div>
+      </div>`).join("") || `<div class="statusline">No rules yet. Without rules feeds are fetched but nothing is matched.</div>`;
+    feedFormDirty = false;
+  }
+  renderFeedsStatus();
+}
+function renderFeedsStatus() {
+  const d = state?.feeds;
+  if (!d) return;
+  $("#feedsStatus").textContent = d.last_status ? `${d.last_status} · last check ${fmtTime(d.last_check)}` : "Not checked yet.";
+  const recent = d.recent || [];
+  $("#feedsRecent").innerHTML = recent.length ? recent.map(h => `
+    <div class="res"><div class="rname">${esc(h.title)}</div>
+      <div class="rmeta"><span class="prov">${esc(h.rule)}</span><span>${esc(h.feed)}</span>
+      <span class="chip ${h.action === "matched" ? "cat" : "done"}">${esc(h.action)}</span>
+      <span>${fmtTime(h.time)}</span></div></div>`).join("")
+    : `<div class="statusline">No feed matches yet.</div>`;
+}
+function syncFeedsDraft(e) {
+  if (!feedsDraft) return;
+  if (e.target.id === "feedsEnabled") feedsDraft.enabled = e.target.checked;
+  else if (e.target.id === "feedsInterval") feedsDraft.interval_mins = Math.max(1, Number(e.target.value) || 60);
+  const fb = e.target.closest("[data-fi]");
+  const rb = e.target.closest("[data-ri]");
+  if (fb && e.target.dataset.fk) {
+    feedsDraft.feeds[Number(fb.dataset.fi)][e.target.dataset.fk] = e.target.value;
+  }
+  if (rb && e.target.dataset.rk) {
+    const k = e.target.dataset.rk;
+    const r = feedsDraft.rules[Number(rb.dataset.ri)];
+    if (e.target.type === "checkbox") r[k] = e.target.checked;
+    else if (k === "dest") r[k] = e.target.value || null;
+    else r[k] = e.target.value;
+  }
+}
+$("#tab-feeds").addEventListener("input", syncFeedsDraft);
+$("#tab-feeds").addEventListener("change", syncFeedsDraft);
+
+async function saveFeeds() {
+  if (!feedsDraft) return true;
+  const r = await api("/api/feeds", feedsDraft);
+  if (r && r.ok) {
+    feedsDraft = null;
+    feedFormDirty = true;
+    await refresh();
+    return true;
+  }
+  toast(r?.error || "Could not save feeds", "err");
+  return false;
+}
+
+/* ---------- Subtitles ---------- */
+async function doSubSearch() {
+  const query = $("#subQuery").value.trim();
+  if (!query) { toast("Enter a movie or show name", "err"); return; }
+  $("#subStatus").textContent = "Searching OpenSubtitles…";
+  const r = await api("/api/subtitles/search", {
+    query,
+    language: $("#subLang").value,
+    season: Number($("#subSeason").value) || undefined,
+    episode: Number($("#subEpisode").value) || undefined,
+  });
+  if (!r || r.ok === false) {
+    $("#subStatus").textContent = r?.error || "Subtitle search failed";
+    subResultsData = [];
+    renderSubs();
+    return;
+  }
+  subResultsData = r.results || [];
+  $("#subStatus").textContent = `${subResultsData.length} subtitle(s) found.`;
+  renderSubs();
+}
+function renderSubs() {
+  $("#subResults").innerHTML = subResultsData.length ? subResultsData.map((r, i) => `
+    <div class="res">
+      <div class="rname">${esc(r.name || "subtitle")}</div>
+      <div class="rmeta">
+        <span class="prov">${esc(r.provider || "OpenSubtitles")}</span>
+        ${r.release ? `<span>${esc(r.release)}</span>` : ""}
+        <span class="chip cat">${esc(r.language || "")}</span>
+        <span>${r.downloads || 0} downloads</span>
+        <span class="racts"><button class="smallbtn primary" data-sub-add="${i}">Download</button></span>
+      </div>
+    </div>`).join("") : `<div class="empty" style="padding:22px">No subtitles found.</div>`;
+}
+async function downloadSub(i) {
+  const r0 = subResultsData[i];
+  if (!r0) return;
+  const btn = document.querySelector(`[data-sub-add="${i}"]`);
+  if (btn) { btn.disabled = true; btn.textContent = "Downloading…"; }
+  const r = await api("/api/subtitles/download", {
+    url: r0.download_url,
+    name: r0.name,
+    dir: $("#subDir").value.trim(),
+  });
+  if (r && r.ok) toast(`Saved subtitle: ${r.path}`, "ok");
+  else toast(r?.error || "Subtitle download failed", "err");
+  if (btn) { btn.disabled = false; btn.textContent = "Download"; }
+}
+
+/* ---------- Stats & data ---------- */
+function renderStatsPanel() {
+  const st = state?.stats || {};
+  $("#statCards").innerHTML = `
+    <div class="stat"><div class="v">${st.total_downloads || 0}</div><div class="l">Completed</div></div>
+    <div class="stat"><div class="v">${fmtBytes(st.total_bytes || 0)}</div><div class="l">Downloaded</div></div>
+    <div class="stat"><div class="v">${state.active || 0}</div><div class="l">Active now</div></div>
+    <div class="stat"><div class="v">${(state.watches || []).length}</div><div class="l">Watches</div></div>
+    <div class="stat"><div class="v">${(state.feeds?.feeds || []).length}</div><div class="l">Feeds</div></div>`;
+  const days = [];
+  const now = new Date();
+  for (let i = 13; i >= 0; i--) {
+    const d = new Date(now);
+    d.setDate(now.getDate() - i);
+    const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const entry = (st.daily || {})[k] || {};
+    days.push({ key: k, label: `${d.getMonth() + 1}/${d.getDate()}`, bytes: entry.bytes || 0, count: entry.downloads || 0 });
+  }
+  const max = Math.max(1, ...days.map(d => d.bytes));
+  $("#statBars").innerHTML = days.map(d =>
+    `<div class="barcol" title="${d.key}: ${d.count} download(s), ${fmtBytes(d.bytes)}">
+      <div class="cb" style="height:${Math.max(2, Math.round(d.bytes / max * 62))}px;opacity:${d.bytes ? 1 : .25}"></div>
+      <div class="cl">${d.label}</div></div>`).join("");
+  const cats = st.by_category || {};
+  const counts = st.category_counts || {};
+  const keys = Object.keys(cats).sort((a, b) => (cats[b] || 0) - (cats[a] || 0));
+  $("#statCats").innerHTML = keys.length ? keys.map(k =>
+    `<div class="catrow"><span>${esc(k)} <span style="color:var(--faint)">(${counts[k] || 0} file${counts[k] === 1 ? "" : "s"})</span></span><b>${fmtBytes(cats[k] || 0)}</b></div>`).join("")
+    : `<div class="statusline">No completed downloads yet.</div>`;
+  const hist = state?.history || [];
+  $("#historyTable").innerHTML = `<thead><tr><th>When</th><th>Name</th><th>Size</th><th>Category</th><th>Location</th></tr></thead><tbody>` +
+    (hist.length ? hist.map(h => `<tr>
+      <td>${fmtTime(h.completed_at)}</td>
+      <td class="name" title="${esc(h.url)}">${esc(h.name)}</td>
+      <td>${fmtBytes(h.size || 0)}</td>
+      <td>${esc(h.category || "")}</td>
+      <td title="${esc(h.path || h.dir || "")}" style="max-width:240px;overflow-wrap:anywhere">${esc(h.path || h.dir || "")}</td>
+    </tr>`).join("")
+    : `<tr><td colspan="5" style="text-align:center;padding:18px">No history yet.</td></tr>`) + `</tbody>`;
+}
+
+/* ---------- Play / details ---------- */
+function openVideo(tid, idx, name) {
+  $("#videoTitle").textContent = name || "Play";
+  const v = $("#videoPlayer");
+  v.src = `/api/torrent/${encodeURIComponent(tid)}/stream/${idx}`;
+  $("#videoHint").textContent = "Streaming from rqbit — seeking works while the torrent downloads.";
+  $("#videoDialog").showModal();
+  v.play().catch(() => {});
+}
+$("#videoClose").onclick = () => $("#videoDialog").close();
+$("#videoDialog").addEventListener("close", () => {
+  const v = $("#videoPlayer");
+  v.pause();
+  v.removeAttribute("src");
+  v.load();
+});
+async function showTorrentDetail(tid) {
+  const pre = $("#tdBody");
+  pre.textContent = "Loading…";
+  $("#torrentDetailDialog").showModal();
+  const r = await api(`/api/torrent/${tid}/detail`);
+  if (r && r.ok) pre.textContent = JSON.stringify(r.result, null, 2);
+  else pre.textContent = r?.error || "Failed to load details";
+}
+$("#tdClose").onclick = () => $("#torrentDetailDialog").close();
+
+/* ---------- Static handlers for new panels ---------- */
+$("#searchBtn").onclick = doSearch;
+$("#searchQuery").addEventListener("keydown", e => { if (e.key === "Enter") doSearch(); });
+$("#makeWatchBtn").onclick = addWatchFromSearch;
+$("#addWatchBtn").onclick = async () => {
+  const query = $("#nwQuery").value.trim();
+  if (!query) { toast("Enter a search query", "err"); return; }
+  const w = {
+    query,
+    category: $("#nwCat").value,
+    resolution: $("#nwRes").value.trim(),
+    must_contain: $("#nwMust").value.trim(),
+    exclude: $("#nwExclude").value.trim(),
+    interval_mins: Number($("#nwInterval").value) || 60,
+    dest: $("#nwDest").value || null,
+  };
+  $("#nwQuery").value = "";
+  await saveWatchList([...(state?.watches || []), w], "Watch added");
+};
+$("#addFeedBtn").onclick = () => {
+  const url = $("#newFeedUrl").value.trim();
+  if (!url) { toast("Enter a feed URL", "err"); return; }
+  ensureFeedsDraft();
+  feedsDraft.feeds.push({ name: $("#newFeedName").value.trim(), url });
+  $("#newFeedName").value = "";
+  $("#newFeedUrl").value = "";
+  feedFormDirty = true;
+  renderFeedsForm(true);
+};
+$("#newFeedUrl").addEventListener("keydown", e => { if (e.key === "Enter") $("#addFeedBtn").click(); });
+$("#addRuleBtn").onclick = () => {
+  const inc = $("#newRuleInclude").value.trim();
+  if (!inc) { toast("Enter words or a /regex/ pattern", "err"); return; }
+  ensureFeedsDraft();
+  feedsDraft.rules.push({
+    name: $("#newRuleName").value.trim() || inc,
+    include: inc,
+    exclude: "",
+    episodes: "new_only",
+    auto: true,
+    dest: null,
+    dir: null,
+  });
+  $("#newRuleName").value = "";
+  $("#newRuleInclude").value = "";
+  feedFormDirty = true;
+  renderFeedsForm(true);
+};
+$("#newRuleInclude").addEventListener("keydown", e => { if (e.key === "Enter") $("#addRuleBtn").click(); });
+$("#saveFeedsBtn").onclick = async () => { if (await saveFeeds()) toast("Feeds saved", "ok"); };
+$("#checkFeedsBtn").onclick = async () => {
+  if (!(await saveFeeds())) return;
+  const b = $("#checkFeedsBtn");
+  b.disabled = true;
+  b.textContent = "Checking…";
+  const r = await api("/api/feeds/check", {});
+  b.disabled = false;
+  b.textContent = "Check now";
+  if (r && r.ok) toast(r.status || "Checked feeds", "ok");
+  else toast(r?.error || "Feed check failed", "err");
+  feedsDraft = null;
+  feedFormDirty = true;
+  await refresh();
+};
+$("#subSearchBtn").onclick = doSubSearch;
+$("#subQuery").addEventListener("keydown", e => { if (e.key === "Enter") doSubSearch(); });
+
+$("#verifyBtn").onclick = async () => {
+  const out = $("#verifyOut");
+  out.textContent = "Checking files…";
+  const r = await api("/api/verify", {});
+  if (!r || r.ok === false) { out.textContent = r?.error || "Verification failed"; return; }
+  const issues = r.issues || [];
+  if (!issues.length) {
+    out.innerHTML = `<span style="color:var(--ok)">All finished files verified.</span>`;
+    return;
+  }
+  out.innerHTML = `<div>${issues.length} problem(s) found:</div>` + issues.map(i => `
+    <div class="res" style="margin-top:8px">
+      <div class="rname">${esc(i.name || ("#" + i.id))}</div>
+      <div class="rmeta"><span>${esc(i.reason || "problem")}</span>
+        <span style="overflow-wrap:anywhere">${esc(i.path || "")}</span>
+        <span class="racts"><button class="smallbtn" data-redl="${i.id}">Re-download</button></span></div>
+    </div>`).join("");
+};
+$("#backupBtn").onclick = async () => {
+  const r = await fetch("/api/backup");
+  const blob = await r.blob();
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `harbor-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  toast("Backup exported", "ok");
+};
+$("#restoreFile").addEventListener("change", async e => {
+  const f = e.target.files[0];
+  e.target.value = "";
+  if (!f) return;
+  try {
+    const obj = JSON.parse(await f.text());
+    if (!confirm("Restore settings and data from this backup?")) return;
+    const r = await api("/api/restore", obj);
+    if (r && r.ok) {
+      feedsDraft = null;
+      feedFormDirty = true;
+      subDirInit = false;
+      toast("Backup restored", "ok");
+      refresh();
+    } else toast(r?.error || "Restore failed", "err");
+  } catch (err) {
+    toast("Invalid backup file", "err");
+  }
+});
+
+document.addEventListener("click", async e => {
+  const tab = e.target.closest(".tabbtn");
+  if (tab) { switchTab(tab.dataset.tab); return; }
+  const play = e.target.closest("[data-play-tid]");
+  if (play) { openVideo(play.dataset.playTid, play.dataset.playIdx, play.dataset.playName); return; }
+  const det = e.target.closest("[data-tdetail]");
+  if (det) { showTorrentDetail(det.dataset.tdetail); return; }
+  const addM = e.target.closest("[data-add-magnet]");
+  if (addM) {
+    const r0 = searchResultsData[Number(addM.dataset.addMagnet)];
+    if (!r0) return;
+    addM.disabled = true;
+    addM.textContent = "Adding…";
+    const dest = $("#destSelect").value || null;
+    const r = await api("/api/add", { urls: [r0.magnet], dest });
+    addM.disabled = false;
+    addM.textContent = "Add";
+    if (r && r.errors && r.errors.length) toast(r.errors[0], "err");
+    else toast(`Added: ${r0.name}`, "ok");
+    refresh();
+    return;
+  }
+  const subAdd = e.target.closest("[data-sub-add]");
+  if (subAdd) { downloadSub(Number(subAdd.dataset.subAdd)); return; }
+  const wchk = e.target.closest("[data-wcheck]");
+  if (wchk) {
+    wchk.disabled = true;
+    wchk.textContent = "Checking…";
+    const r = await api("/api/watches/check", { id: wchk.dataset.wcheck });
+    if (r && r.ok) toast(r.status || "Checked", "ok");
+    else toast(r?.error || "Check failed", "err");
+    refresh();
+    return;
+  }
+  const wdel = e.target.closest("[data-wdel]");
+  if (wdel) {
+    if (!confirm("Remove this watched search?")) return;
+    await saveWatchList((state?.watches || []).filter(w => w.id !== wdel.dataset.wdel), "Watch removed");
+    return;
+  }
+  const feedDel = e.target.closest("[data-feed-del]");
+  if (feedDel && feedsDraft) {
+    feedsDraft.feeds.splice(Number(feedDel.dataset.feedDel), 1);
+    feedFormDirty = true;
+    renderFeedsForm(true);
+    return;
+  }
+  const ruleDel = e.target.closest("[data-rule-del]");
+  if (ruleDel && feedsDraft) {
+    feedsDraft.rules.splice(Number(ruleDel.dataset.ruleDel), 1);
+    feedFormDirty = true;
+    renderFeedsForm(true);
+    return;
+  }
+  const redl = e.target.closest("[data-redl]");
+  if (redl) {
+    const r = await api(`/api/task/${redl.dataset.redl}/redownload`, {});
+    if (r && r.ok === false) toast(r.error || "Could not requeue", "err");
+    else toast("Re-download queued", "ok");
+    refresh();
+  }
+});
+
+switchTab(activeTab);
 
 refresh();
 setInterval(refresh, 700);

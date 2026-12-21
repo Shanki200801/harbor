@@ -26,8 +26,31 @@ No Electron. One binary + one HTML page.
 - **Torrents** - magnets and `.torrent` files are handed to
   [rqbit](https://github.com/ikatson/rqbit), a tiny Rust BitTorrent engine that
   Harbor starts on demand.
-- **Web UI** - dark, keyboard friendly, drag & drop `.torrent`, pause / resume /
-  cancel / retry.
+- **Web UI** - tabs for downloads, search, feeds, watched searches, subtitles
+  and stats; dark/light theme and accent color; drag & drop `.torrent`, pause /
+  resume / cancel / retry.
+- **Auto-sort** - optionally file finished downloads into Videos, Music,
+  Documents, Archives, Apps, Images and Other folders (names configurable).
+- **Torrent search & watches** - search Knaben, The Pirate Bay, Torrents-CSV and
+  YTS from the UI; save a search as a watch and let Harbor add new matches on a
+  schedule (first check baselines current results, later checks add unseen ones).
+- **RSS / Atom feeds** - poll any feed and auto-download matching releases with
+  include/exclude words or `/regex/` rules; `new_only` mode collapses releases
+  of the same episode so one episode is grabbed once.
+- **Share-link resolver** - paste Google Drive (files, Docs, Sheets, Slides),
+  MediaFire, OneDrive/SharePoint or Dropbox share pages and Harbor resolves the
+  direct download URL before queueing.
+- **Subtitles** - search OpenSubtitles (anonymous) and Gestdown (TV episodes)
+  and save `.srt` files straight into a chosen folder.
+- **Stream while downloading** - play torrent video/audio files in the browser
+  through rqbit's range-capable stream endpoint before the torrent completes.
+- **Transfer controls** - scheduled start window (`HH:MM`), global HTTP speed
+  limit (also passed to remote aria2c/curl), automatic retry with backoff,
+  duplicate detection against queue and history, finished-file health check
+  with one-click re-download.
+- **History, stats & backup** - completed downloads with daily/category stats
+  persisted locally; export/restore settings, feeds, watches, history and stats
+  as JSON; saved local folders for quick access in the add bar.
 
 ## Install
 
@@ -49,7 +72,9 @@ cargo install rqbit --locked
 ## Configuration
 
 Settings live in `~/.config/harbor/config.json` (editable from the UI gear
-icon). Queue state is in `state.json` next to it.
+icon). Queue state is in `state.json` next to it; history, stats, feeds and
+watched searches are stored alongside as `history.json`, `stats.json`,
+`feeds.json` and `watches.json`.
 
 Destinations are just SSH targets:
 
@@ -67,10 +92,26 @@ Transfers use `ssh host "cat > file"`, so they work even on minimal hosts
 
 | endpoint | purpose |
 |----------|---------|
-| `GET /api/state` | tasks, torrents, settings, speed |
-| `POST /api/add` | `{"urls": ["…"], "dest": "nas", "dir": "…"}` |
-| `POST /api/task/:id/:action` | `pause` `resume` `cancel` `retry` |
+| `GET /api/state` | tasks, torrents, settings, speed, feeds, watches, history, stats, schedule state |
+| `POST /api/add` | `{"urls": ["…"], "dest": "nas", "dir": "…", "force": false}` - resolves share links, applies auto-sort and duplicate checks (`force: true` overrides duplicates) |
+| `POST /api/task/:id/:action` | `pause` `resume` `cancel` `retry` `redownload` |
 | `POST /api/torrent` | `{"magnet": "…"}` or `{"torrent_b64": "…"}` |
 | `POST /api/torrent/:id/:action` | `pause` `resume` |
+| `GET /api/torrent/:id/detail` | rqbit details, peer stats and transfer stats |
+| `GET /api/torrent/:id/stream/:idx` | range-capable stream proxy for in-browser playback |
+| `POST /api/search` | `{"query": "…", "category": "movies"}` - torrent meta-search |
+| `POST /api/feeds` | save RSS/Atom feeds, rules and poll settings |
+| `POST /api/feeds/check` | run a feed poll now |
+| `POST /api/watches` | save watched searches |
+| `POST /api/watches/check` | `{"id": "…"}` - check one watch now |
+| `POST /api/subtitles/search` | `{"query": "…", "language": "en", "season": 1, "episode": 2}` |
+| `POST /api/subtitles/download` | `{"url": "…", "name": "file.srt", "dir": "…"}` |
+| `POST /api/verify` | check finished files for missing/changed files |
+| `GET /api/backup` | export settings and app data as JSON |
+| `POST /api/restore` | restore a backup JSON document |
 | `POST /api/settings` | full settings object |
 | `POST /api/dest/test` | check SSH reachability of a destination |
+
+The RSS rules, search providers, share-link resolver and subtitle clients are
+original Rust implementations; new modules are portable re-thinks of ideas
+popularised by Maglev, not copied code (Maglev is GPL-3.0 while Harbor is MIT).
