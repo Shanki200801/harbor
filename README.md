@@ -12,6 +12,20 @@ No Electron. One binary + one HTML page.
 
 ![Harbor UI](docs/ui.png)
 
+<table>
+  <tr>
+    <td width="50%"><b>Torrent search</b><br><img src="docs/search.png" alt="Torrent search"></td>
+    <td width="50%"><b>RSS / Atom feeds</b><br><img src="docs/feeds.png" alt="RSS / Atom feeds"></td>
+  </tr>
+  <tr>
+    <td width="50%"><b>Watched searches</b><br><img src="docs/watches.png" alt="Watched searches"></td>
+    <td width="50%"><b>Subtitles</b><br><img src="docs/subtitles.png" alt="Subtitles"></td>
+  </tr>
+  <tr>
+    <td colspan="2"><b>Stats, history &amp; backups</b><br><img src="docs/stats.png" alt="Stats, history and backups"></td>
+  </tr>
+</table>
+
 ## Features
 
 - **Parallel downloads** - files are split into 8 MiB blocks fetched over up to
