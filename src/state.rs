@@ -69,38 +69,25 @@ pub struct Settings {
     pub destinations: Vec<Destination>,
     pub default_dest: String,
     pub keep_local: bool,
-    #[serde(default)]
     pub torrent_down_bps: Option<u64>,
-    #[serde(default)]
     pub torrent_up_bps: Option<u64>,
     /// Sort finished downloads into category folders under download_dir.
-    #[serde(default)]
     pub sort_enabled: bool,
     /// Custom folder names per category (votes/music/documents/archives/apps/images/other).
-    #[serde(default)]
     pub sort_folders: HashMap<String, String>,
     /// Quick-access local folders shown in the add bar.
-    #[serde(default)]
     pub saved_folders: Vec<SavedFolder>,
     /// Global HTTP download speed limit in bytes/s (None = unlimited).
-    #[serde(default)]
     pub http_limit_bps: Option<u64>,
     /// Start new downloads only inside [schedule_start, schedule_end) (HH:MM).
-    #[serde(default)]
     pub schedule_enabled: bool,
-    #[serde(default)]
     pub schedule_start: String,
-    #[serde(default)]
     pub schedule_end: String,
     /// Automatically retry failed downloads with backoff.
-    #[serde(default)]
     pub auto_retry: bool,
-    #[serde(default)]
     pub auto_retry_max: u32,
     /// UI theme ("dark" or "light") and accent color.
-    #[serde(default)]
     pub theme: String,
-    #[serde(default)]
     pub accent: String,
 }
 
@@ -462,5 +449,56 @@ impl App {
         if let Ok(data) = serde_json::to_vec(&list) {
             let _ = std::fs::write(self.config_dir.join("state.json"), data);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn old_config_gets_new_defaults() {
+        let old = r##"{
+            "download_dir": "/tmp/harbor-dl",
+            "connections": 8,
+            "max_concurrent": 3,
+            "port": 8484,
+            "destinations": [],
+            "default_dest": "",
+            "keep_local": true
+        }"##;
+        let s: Settings = serde_json::from_str(old).unwrap();
+        assert!(s.auto_retry);
+        assert_eq!(s.auto_retry_max, 3);
+        assert!(!s.sort_enabled);
+        assert!(!s.schedule_enabled);
+        assert_eq!(s.schedule_start, "00:00");
+        assert_eq!(s.schedule_end, "23:59");
+        assert_eq!(s.theme, "dark");
+        assert_eq!(s.accent, "#3cc8f0");
+        assert_eq!(s.http_limit_bps, None);
+
+        let explicit = r##"{
+            "download_dir": "/tmp/harbor-dl",
+            "auto_retry": false,
+            "auto_retry_max": 1,
+            "sort_enabled": true,
+            "schedule_enabled": true,
+            "schedule_start": "01:30",
+            "schedule_end": "06:00",
+            "theme": "light",
+            "accent": "#ff00aa",
+            "http_limit_bps": 12345
+        }"##;
+        let s: Settings = serde_json::from_str(explicit).unwrap();
+        assert!(!s.auto_retry);
+        assert_eq!(s.auto_retry_max, 1);
+        assert!(s.sort_enabled);
+        assert!(s.schedule_enabled);
+        assert_eq!(s.schedule_start, "01:30");
+        assert_eq!(s.schedule_end, "06:00");
+        assert_eq!(s.theme, "light");
+        assert_eq!(s.accent, "#ff00aa");
+        assert_eq!(s.http_limit_bps, Some(12345));
     }
 }
