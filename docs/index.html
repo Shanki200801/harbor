@@ -153,7 +153,7 @@
       crash-proof resume, torrents, and one-click delivery to your <b>NAS or any device</b> over SSH.
       No Electron. No account. No noise.</p>
     <div class="cta">
-      <a class="btn" href="https://github.com/Shanki200801/harbor/releases/latest">Download v0.1.0</a>
+      <a class="btn" href="https://github.com/Shanki200801/harbor/releases/latest">Download v0.3.0</a>
       <a class="btn ghost" href="https://github.com/Shanki200801/harbor">View source</a>
     </div>
     <div class="tiny">single Rust binary · local web UI on 127.0.0.1 · your files never leave your machines</div>
@@ -161,7 +161,7 @@
 
   <div class="shot">
     <div class="bar"><i></i><i></i><i></i><span>127.0.0.1:8484</span></div>
-    <img src="ui.png" alt="Harbor's web interface showing parallel downloads, a paused task, an error, and torrents"/>
+    <img src="ui.png" alt="Harbor's web interface showing the Downloads tab with parallel downloads, transfer bars, torrents, and Search, Feeds, Watches, Subtitles and Stats tabs"/>
   </div>
 
   <div class="stats">
@@ -237,12 +237,14 @@
     <div class="install">
       <div class="os">
         <h4>macOS</h4>
-        <p>Universal builds for Apple Silicon and Intel.</p>
+        <p>Apple Silicon and Intel builds. Not notarized: clear Gatekeeper with the command below or see the README.</p>
         <div class="dls">
           <a class="dl" href="https://github.com/Shanki200801/harbor/releases/latest/download/harbor-aarch64-apple-darwin">Apple Silicon</a>
           <a class="dl" href="https://github.com/Shanki200801/harbor/releases/latest/download/harbor-x86_64-apple-darwin">Intel</a>
         </div>
-        <pre><code>chmod +x harbor &amp;&amp; ./harbor</code></pre>
+        <pre><code>f=harbor-aarch64-apple-darwin  <span class="c"># Intel: harbor-x86_64-apple-darwin</span>
+chmod +x "$f" &amp;&amp; xattr -dr com.apple.quarantine "$f" 2&gt;/dev/null
+./"$f"</code></pre>
       </div>
       <div class="os">
         <h4>Linux</h4>
@@ -273,7 +275,7 @@ harbor</code></pre>
     <span>MIT © 2026 Shashank</span>
     <a href="https://github.com/Shanki200801/harbor">GitHub</a>
     <a href="https://github.com/Shanki200801/harbor/releases">Releases</a>
-    <span class="right">harbor v0.1.0</span>
+    <span class="right">harbor v0.3.0</span>
   </footer>
 </div>
 </body>
