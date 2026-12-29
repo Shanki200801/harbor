@@ -118,6 +118,108 @@ the rqbit engine available as `rqbit` on your `PATH`:
 brew install rqbit           # or: cargo install rqbit --locked
 ```
 
+### Linux
+
+The prebuilt binary is x86_64 and needs glibc 2.39 or newer (Ubuntu 24.04+,
+Linux Mint 22+, Debian 13+, Fedora 40+). On an older distro or on ARM,
+[build from source](#build-from-source) instead.
+
+```sh
+mkdir -p ~/.local/bin
+curl -fL -o ~/.local/bin/harbor \
+  https://github.com/Shanki200801/harbor/releases/latest/download/harbor-x86_64-unknown-linux-gnu
+chmod +x ~/.local/bin/harbor
+~/.local/bin/harbor          # opens http://127.0.0.1:8484
+```
+
+If `harbor` is not found by name, add `~/.local/bin` to your `PATH` in
+`~/.bashrc` or `~/.zshrc`, then open a new terminal:
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+For torrents, also install the rqbit engine (on ARM, use `rqbit-linux-arm64`):
+
+```sh
+curl -fL -o ~/.local/bin/rqbit \
+  https://github.com/ikatson/rqbit/releases/latest/download/rqbit-linux-amd64
+chmod +x ~/.local/bin/rqbit
+```
+
+### Windows
+
+Run this in PowerShell (x64, no admin needed). It downloads Harbor and adds its
+folder to your user `PATH`:
+
+```powershell
+$dir = "$env:LOCALAPPDATA\Programs\Harbor"
+New-Item -ItemType Directory -Force $dir | Out-Null
+curl.exe -fL -o "$dir\harbor.exe" https://github.com/Shanki200801/harbor/releases/latest/download/harbor-x86_64-pc-windows-msvc.exe
+
+$path = [Environment]::GetEnvironmentVariable("Path", "User")
+if (($path -split ";") -notcontains $dir) {
+  [Environment]::SetEnvironmentVariable("Path", "$path;$dir", "User")
+}
+```
+
+Open a new terminal and run `harbor`. The binary is unsigned, so if you
+download it through a browser SmartScreen may warn: choose **More info → Run
+anyway**.
+
+For torrents, put the rqbit engine in the same folder:
+
+```powershell
+curl.exe -fL -o "$env:LOCALAPPDATA\Programs\Harbor\rqbit.exe" https://github.com/ikatson/rqbit/releases/latest/download/rqbit.exe
+```
+
+Pushing to remote devices uses the OpenSSH client built into Windows.
+
+### Quick launch alias
+
+`harbor` runs in the foreground and holds the terminal. These shortcuts give you
+`hb`, which starts Harbor in the background (or just opens the UI if it is
+already running), and `hbstop`, which quits it. If you changed the port in
+settings, change `8484` to match.
+
+**Linux / macOS** - add to `~/.bashrc` or `~/.zshrc`, then open a new terminal
+(on macOS, replace `xdg-open` with `open`):
+
+```sh
+hb() {
+  if curl -s -o /dev/null --max-time 2 http://127.0.0.1:8484; then
+    (xdg-open http://127.0.0.1:8484 >/dev/null 2>&1 &)
+  else
+    mkdir -p ~/.config/harbor
+    (nohup harbor > ~/.config/harbor/harbor.log 2>&1 &)
+  fi
+}
+alias hbstop='pkill -x harbor'
+```
+
+**Windows** - create and open your PowerShell profile:
+
+```powershell
+if (!(Test-Path $PROFILE)) { New-Item -ItemType File -Force $PROFILE | Out-Null }
+notepad $PROFILE
+```
+
+Add this, save, and open a new terminal:
+
+```powershell
+function hb {
+  if (Get-Process harbor -ErrorAction SilentlyContinue) {
+    Start-Process "http://127.0.0.1:8484"
+  } else {
+    Start-Process harbor -WindowStyle Hidden
+  }
+}
+function hbstop { Stop-Process -Name harbor }
+```
+
+If PowerShell says running scripts is disabled, allow your own profile once with
+`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
+
 ### Build from source
 
 Needs Rust:
@@ -127,8 +229,7 @@ cargo install --path .        # any OS - installs `harbor` into ~/.cargo/bin
 harbor                       # opens http://127.0.0.1:8484
 ```
 
-Windows: `harbor.exe` works as-is; pushing to remote devices uses the built-in
-OpenSSH client. Torrents need the engine on your `PATH`:
+Torrents need the rqbit engine on your `PATH`:
 
 ```sh
 cargo install rqbit --locked
